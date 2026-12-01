@@ -1,0 +1,120 @@
+/* App-wide in-app dialog — matches the Missions / Habits reference language. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  background: rgba(20, 19, 25, 0.58);
+  backdrop-filter: blur(2px);
+  animation: overlayIn 140ms ease-out;
+}
+
+@keyframes overlayIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.panel {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-hard-lg);
+  overflow: hidden;
+  animation: panelIn 160ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes panelIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.accentBar {
+  height: 6px;
+  background: var(--purple);
+}
+.tone_danger  .accentBar { background: var(--red); }
+.tone_success .accentBar { background: var(--green-accent); }
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-6) var(--sp-3);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--tag-mind-bg);
+  color: var(--purple-deep);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--fw-black);
+  line-height: 1;
+  box-shadow: var(--shadow-hard-sm);
+}
+.tone_danger  .icon { background: var(--red-soft); color: var(--red-deep); }
+.tone_success .icon { background: var(--green-bright); color: var(--green-deep); }
+
+.heading {
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.eyebrow {
+  display: inline-block;
+  margin-bottom: 2px;
+  font-size: var(--text-10);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--purple-deep);
+}
+.tone_danger  .eyebrow { color: var(--red); }
+.tone_success .eyebrow { color: var(--green-accent); }
+
+.title {
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: var(--fw-black);
+  line-height: 1.08;
+  letter-spacing: var(--ls-display);
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.body {
+  padding: 0 var(--sp-6) var(--sp-4);
+  padding-left: calc(var(--sp-6) + 40px + var(--sp-3));
+  font-size: var(--text-14);
+  line-height: 1.6;
+  color: var(--muted-ink);
+}
+.body strong { color: var(--ink); }
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-6);
+  background: var(--soft-gray);
+  border-top: 2px solid var(--ink);
+}
+
+@media (max-width: 520px) {
+  .header { padding: var(--sp-4) var(--sp-4) var(--sp-3); }
+  .body { padding: 0 var(--sp-4) var(--sp-4); }
+  .footer { padding: var(--sp-4); }
+}

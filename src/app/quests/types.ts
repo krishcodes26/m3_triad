@@ -31,7 +31,7 @@ export interface Quest {
   plans?: Plan[];
   progress?: number;          // 0–100
   stats?: QuestStats;
-  claimedXp?: number;         // user-wide XP claimed from completed work
+  claimedXp?: number;         // user-wide XP earned from completed work
 }
 
 /* ── Plan (a phase / milestone under a quest) ───────────────────────────── */
@@ -43,17 +43,17 @@ export interface Plan {
   ordering: number;
   due_date: string | null;
   status: PlanStatus;
-  xp_required: number | null;   // explicit XP gate; null = sequential default
+  xp_required: number | null;   // legacy column; untouched — progression is sequential
   created_at: string;
   updated_at: string;
   // computed
   tasks?: Task[];
   progress?: number;          // 0–100
   is_unassigned?: boolean;    // synthetic bucket for tasks with no milestone
-  xp_gate?: number;           // effective claimed-XP threshold
-  xp_earned?: number;         // XP claimed from this plan's finished work
+  xp_gate?: number;           // legacy display value (always 0)
+  xp_earned?: number;         // XP earned from this plan's finished work
   xp_potential?: number;      // XP available when every task is done
-  locked?: boolean;           // true while claimed XP < gate
+  locked?: boolean;           // true until the previous mission is completed
   is_active?: boolean;        // the current focus milestone
 }
 

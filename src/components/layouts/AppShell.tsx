@@ -9,7 +9,6 @@ import styles from './AppShell.module.css';
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
   { href: '/quests',    label: 'Quests',     icon: QuestsIcon },
-  { href: '/missions', label: 'Missions', icon: MissionsIcon },
   { href: '/habits', label: 'Habits', icon: HabitsIcon },
   { href: '/workout', label: 'Workout', icon: WorkoutIcon },
   { href: '/nutrition', label: 'Nutrition', icon: NutritionIcon },
@@ -104,16 +103,6 @@ function QuestsIcon({ className }: { className?: string }) {
   return (
     <svg className={className} width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <path d="M9 1.75l2 4.5h4.5l-3.5 2.75 1.25 4.5L9 11l-4.25 2.5 1.25-4.5L2.5 6.25H7L9 1.75z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function MissionsIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-      <circle cx="9" cy="9" r="7.25" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="9" cy="9" r="3.25" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="9" cy="9" r="1" fill="currentColor" />
     </svg>
   );
 }

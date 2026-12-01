@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { disableDemoMode, getDemoSession, isDemoMode } from '@/lib/demo';
+import { DialogProvider } from '@/components/ui/DialogProvider';
+import { ConfettiLayer } from '@/components/ui/Confetti';
 
 interface AuthContextType {
   session: Session | null;
@@ -64,9 +66,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, loading, user: session?.user ?? null, isDemo }}>
-      {children}
-    </AuthContext.Provider>
+    <DialogProvider>
+      <AuthContext.Provider value={{ session, loading, user: session?.user ?? null, isDemo }}>
+        {children}
+        <ConfettiLayer />
+      </AuthContext.Provider>
+    </DialogProvider>
   );
 }
 

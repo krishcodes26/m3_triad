@@ -16,6 +16,8 @@ import type { HabitInput } from '@/lib/demo/habits';
 interface LocalDb {
   habits: Habit[];
   checkIns: HabitCheckIn[];
+  /** local-… id → cloud uuid after a partial sync, so retries never duplicate. */
+  mappings?: Record<string, string>;
 }
 
 const PREFIX = 'local-';
@@ -33,16 +35,22 @@ function isBrowser(): boolean {
 }
 
 function load(userId: string): LocalDb {
-  if (!isBrowser()) return { habits: [], checkIns: [] };
+  if (!isBrowser()) return { habits: [], checkIns: [], mappings: {} };
   try {
     const raw = window.localStorage.getItem(storageKey(userId));
-    if (!raw) return { habits: [], checkIns: [] };
+    if (!raw) return { habits: [], checkIns: [], mappings: {} };
     const parsed = JSON.parse(raw) as LocalDb;
-    if (Array.isArray(parsed?.habits) && Array.isArray(parsed?.checkIns)) return parsed;
+    if (Array.isArray(parsed?.habits) && Array.isArray(parsed?.checkIns)) {
+      return {
+        habits: parsed.habits,
+        checkIns: parsed.checkIns,
+        mappings: parsed.mappings && typeof parsed.mappings === 'object' ? parsed.mappings : {},
+      };
+    }
   } catch {
     /* corrupt/blocked storage */
   }
-  return { habits: [], checkIns: [] };
+  return { habits: [], checkIns: [], mappings: {} };
 }
 
 function persist(userId: string, db: LocalDb): void {
@@ -133,8 +141,49 @@ export function deleteLocalHabit(userId: string, habitId: string): boolean {
   const db = load(userId);
   db.habits = db.habits.filter(h => h.id !== habitId);
   db.checkIns = db.checkIns.filter(c => c.habit_id !== habitId);
+  if (db.mappings?.[habitId]) delete db.mappings[habitId];
   persist(userId, db);
   return true;
+}
+
+/** Remove one protocol after it has been copied to the cloud. */
+export function removeLocalHabit(userId: string, habitId: string): void {
+  const db = load(userId);
+  db.habits = db.habits.filter(h => h.id !== habitId);
+  persist(userId, db);
+}
+
+/** Drop a single pending check-in once its cloud copy exists. */
+export function removeLocalCheckIn(userId: string, habitId: string, date: string): void {
+  const db = load(userId);
+  db.checkIns = db.checkIns.filter(
+    checkIn => !(checkIn.habit_id === habitId && checkIn.scheduled_date === date)
+  );
+  persist(userId, db);
+}
+
+/** Cloud uuid already created for a local protocol, if any. */
+export function getLocalMapping(userId: string, localId: string): string | undefined {
+  return load(userId).mappings?.[localId];
+}
+
+export function setLocalMapping(userId: string, localId: string, cloudId: string): void {
+  const db = load(userId);
+  db.mappings = { ...(db.mappings ?? {}), [localId]: cloudId };
+  persist(userId, db);
+}
+
+export function clearLocalMapping(userId: string, localId: string): void {
+  const db = load(userId);
+  if (db.mappings?.[localId]) {
+    delete db.mappings[localId];
+    persist(userId, db);
+  }
+}
+
+/** Clear every local protocol and check-in for a user (after full sync). */
+export function clearLocal(userId: string): void {
+  persist(userId, { habits: [], checkIns: [], mappings: {} });
 }
 
 export function saveLocalCheckIn(

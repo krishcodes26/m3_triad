@@ -19,7 +19,9 @@ import type {
   QuestStatus, PlanStatus, TaskStatus, Vector,
 } from './types';
 import { computeProgress, computeQuestProgress, computeQuestStats, isTaskOverdue } from './types';
-import { MILESTONE_BONUS_XP, questClaimedXp, resolvePlanXp, taskXp } from './xp';
+import {
+  MILESTONE_BONUS_XP, QUEST_COMPLETION_XP, resolvePlanXp, taskXp, totalClaimedXp,
+} from './xp';
 
 const now = () => new Date().toISOString();
 
@@ -42,11 +44,16 @@ export async function getQuests(userId: string): Promise<Quest[]> {
   }
 
   const plansByMission = await fetchPlansForMissions(data.map((m: any) => m.id));
-  const claimedXp = questClaimedXp([...plansByMission.values()].flat());
 
-  return data.map((row: any) => {
+  const baseQuests = data.map((row: any) => {
     const quest = rowToQuest(row);
-    const plans = resolvePlanXp(plansByMission.get(quest.id) ?? [], claimedXp);
+    quest.plans = plansByMission.get(quest.id) ?? [];
+    return quest;
+  });
+  const claimedXp = totalClaimedXp(baseQuests);
+
+  return baseQuests.map(quest => {
+    const plans = resolvePlanXp(quest.plans ?? []);
     quest.plans    = plans;
     quest.progress = computeQuestProgress(plans);
     quest.stats    = computeQuestStats(plans);
@@ -91,7 +98,7 @@ export async function getUserClaimedXp(userId: string): Promise<number> {
 
   const { data: missions, error: missionErr } = await supabase
     .from('missions')
-    .select('id')
+    .select('id, status')
     .eq('user_id', userId);
 
   if (missionErr || !missions || missions.length === 0) {
@@ -140,6 +147,12 @@ export async function getUserClaimedXp(userId: string): Promise<number> {
       : milestone.completed;
     if (done) total += MILESTONE_BONUS_XP;
   }
+
+  // Finishing every mission in a quest automatically marks it complete and
+  // credits the quest bonus. Count one bonus per completed quest.
+  const completedQuests = (missions as { status?: string }[])
+    .filter(mission => mission.status === 'completed').length;
+  total += completedQuests * QUEST_COMPLETION_XP;
 
   return total;
 }
@@ -314,7 +327,7 @@ async function fetchPlansForMissions(missionIds: string[]): Promise<Map<string, 
 
 export async function createPlan(
   questId: string,
-  payload: { title: string; description?: string; due_date?: string; ordering?: number; xp_required?: number | null }
+  payload: { title: string; description?: string; due_date?: string; ordering?: number }
 ): Promise<Plan | null> {
   if (isDemoMode()) return demo.createPlan(questId, payload);
 
@@ -326,21 +339,12 @@ export async function createPlan(
     ordering: payload.ordering ?? 0,
     completed: false,
   };
-  if (typeof payload.xp_required === 'number') row.xp_required = payload.xp_required;
 
-  let { data, error } = await supabase
+  const { data, error } = await supabase
     .from('milestones')
     .insert(row)
     .select()
     .single();
-
-  // Older databases may not have the xp_required column yet. The roadmap then
-  // falls back to sequential unlocking, so retry without the gate.
-  if (error && isMissingXpColumn(error) && 'xp_required' in row) {
-    console.warn('milestones.xp_required is missing; apply migrations/006_milestone_xp_gate.sql to store custom gates.');
-    delete row.xp_required;
-    ({ data, error } = await supabase.from('milestones').insert(row).select().single());
-  }
 
   if (error || !data) {
     console.error('createPlan:', error);
@@ -351,32 +355,19 @@ export async function createPlan(
 
 export async function updatePlan(
   planId: string,
-  payload: Partial<{ title: string; description: string | null; due_date: string | null; completed: boolean; xp_required: number | null }>
+  payload: Partial<{ title: string; description: string | null; due_date: string | null; completed: boolean }>
 ): Promise<boolean> {
   if (isDemoMode()) return demo.updatePlan(planId, payload);
 
   const patch: Record<string, unknown> = { ...payload, updated_at: now() };
 
-  let { error } = await supabase
+  const { error } = await supabase
     .from('milestones')
     .update(patch)
     .eq('id', planId);
 
-  if (error && isMissingXpColumn(error) && 'xp_required' in patch) {
-    console.warn('milestones.xp_required is missing; apply migrations/006_milestone_xp_gate.sql to store custom gates.');
-    delete patch.xp_required;
-    ({ error } = await supabase.from('milestones').update(patch).eq('id', planId));
-  }
-
   if (error) console.error('updatePlan:', error);
   return !error;
-}
-
-function isMissingXpColumn(error: { code?: string; message?: string } | null): boolean {
-  if (!error) return false;
-  return error.code === '42703'
-    || error.code === 'PGRST204'
-    || /xp_required/i.test(error.message ?? '');
 }
 
 export async function deletePlan(planId: string): Promise<boolean> {

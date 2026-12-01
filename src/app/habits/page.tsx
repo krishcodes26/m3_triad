@@ -5,9 +5,12 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/app/providers';
 import AppShell from '@/components/layouts/AppShell';
 import {
-  createHabit, deleteHabit, getHabits, isLocalHabitId, saveCheckIn, setHabitStatus, updateHabit,
+  createHabit, deleteHabit, getHabits, isLocalHabitId, saveCheckIn, setHabitStatus,
+  syncLocalHabits, updateHabit,
 } from './data';
 import type { HabitInput } from './data';
+import { useDialogs } from '@/components/ui/DialogProvider';
+import { burstConfetti } from '@/components/ui/Confetti';
 import {
   DAY_KEYS, DAY_LABELS, VECTOR_LABELS, addDays, adherenceFor, checkInFor, checkInMap,
   completionValue, consistencyGrid, currentStreak, formatDateShort, formatTime,
@@ -166,6 +169,7 @@ function templateSchedule(template: HabitInput): string {
 export default function HabitsPage() {
   const router = useRouter();
   const { session, loading: authLoading } = useAuth();
+  const { confirm } = useDialogs();
 
   const [habits, setHabits] = useState<Habit[]>([]);
   const [checkIns, setCheckIns] = useState<HabitCheckIn[]>([]);
@@ -178,6 +182,7 @@ export default function HabitsPage() {
   const [statusFilter, setStatusFilter] = useState<'active' | 'paused'>('active');
   const [sortBy, setSortBy] = useState<'time' | 'streak' | 'name'>('time');
   const [busy, setBusy] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -218,6 +223,29 @@ export default function HabitsPage() {
   useEffect(() => {
     if (session) void loadHabits();
   }, [session, loadHabits]);
+
+  async function retryCloudSync() {
+    if (!session?.user.id) return;
+    setSyncing(true);
+    try {
+      const result = await syncLocalHabits(session.user.id);
+      await loadHabits();
+      if (result.failed > 0) {
+        setToast({
+          type: 'error',
+          message: `${result.failed} ${result.failed === 1 ? 'protocol is' : 'protocols are'} still saved on this device. We will keep retrying.`,
+        });
+      } else if (result.synced > 0) {
+        setToast({ type: 'success', message: `Synced ${result.synced} ${result.synced === 1 ? 'protocol' : 'protocols'} to the cloud.` });
+      } else {
+        setToast({ type: 'success', message: 'All protocols are synced.' });
+      }
+    } catch {
+      setToast({ type: 'error', message: 'Sync could not complete. Your data is safe on this device.' });
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   useEffect(() => {
     if (!toast) return;
@@ -403,6 +431,7 @@ export default function HabitsPage() {
     setCheckIns(prev => upsertCheckIn(prev, saved));
     setSelectedId(habit.id);
     if (!done) {
+      burstConfetti('small');
       setToast({ type: 'success', message: `${habit.name} checked in · +${habitXp(habit)} XP preview` });
     }
   }
@@ -447,9 +476,12 @@ export default function HabitsPage() {
 
   async function removeHabit(habit: Habit) {
     if (!session?.user.id) return;
-    const confirmed = window.confirm(
-      `Delete “${habit.name}”? Its check-in history will be removed too. This cannot be undone.`,
-    );
+    const confirmed = await confirm({
+      title: 'Delete protocol?',
+      message: <>Deleting “{habit.name}” also removes its check-in history. This cannot be undone.</>,
+      confirmLabel: 'Delete protocol',
+      tone: 'danger',
+    });
     if (!confirmed) return;
 
     setBusy(`${habit.id}|delete`);
@@ -524,7 +556,7 @@ export default function HabitsPage() {
       setHabits(prev => [...prev, saved]);
       setToast({
         type: 'success',
-        message: savedLocally ? 'Protocol saved on this device — cloud sync unavailable.' : 'Protocol created.',
+        message: savedLocally ? 'Protocol saved on this device — it will upload when sync succeeds.' : 'Protocol created.',
       });
     }
     setSelectedId(saved.id);
@@ -663,9 +695,17 @@ export default function HabitsPage() {
           <div className={styles.localNotice} role="status">
             <IconInfo />
             <span>
-              Cloud sync is unavailable. {localCount} {localCount === 1 ? 'protocol is' : 'protocols are'} saved
-              on this device; their check-ins stay local until the connection is restored.
+              {localCount} {localCount === 1 ? 'protocol is' : 'protocols are'} saved on this device and will
+              move to the cloud automatically as soon as sync succeeds.
             </span>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void retryCloudSync()}
+              disabled={syncing}
+            >
+              {syncing ? 'Syncing…' : 'Retry sync'}
+            </button>
           </div>
         )}
 

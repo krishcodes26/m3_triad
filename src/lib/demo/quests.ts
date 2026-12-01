@@ -12,7 +12,7 @@ import type {
   TaskStatus, Vector,
 } from '@/app/quests/types';
 import { computeProgress, computeQuestProgress, computeQuestStats, isTaskOverdue } from '@/app/quests/types';
-import { questClaimedXp, resolvePlanXp } from '@/app/quests/xp';
+import { QUEST_COMPLETION_XP, questClaimedXp, resolvePlanXp } from '@/app/quests/xp';
 
 /* ════════════════════════════════════════════════════════════════════════
    STORED SHAPES (persisted; computed fields are derived on read)
@@ -196,7 +196,9 @@ function toPlans(quest: StoredQuest): Plan[] {
 }
 
 function claimedXpOf(db: DemoDb): number {
-  return questClaimedXp(db.quests.flatMap(toPlans));
+  const planXp = questClaimedXp(db.quests.flatMap(toPlans));
+  const questBonus = db.quests.filter(quest => quest.status === 'completed').length * QUEST_COMPLETION_XP;
+  return planXp + questBonus;
 }
 
 function hydrateQuest(quest: StoredQuest, claimedXp: number): Quest {

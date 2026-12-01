@@ -11,10 +11,18 @@ import {
   createTask, setTaskStatus, updateTask, deleteTask,
 } from './data';
 import {
-  isOverdue, priorityLabel, vectorLabel, VECTOR_OPTIONS, TASK_STATUS_OPTIONS,
+  priorityLabel, vectorLabel, VECTOR_OPTIONS, TASK_STATUS_OPTIONS,
   daysLeft, taskStatusLabel, isQuestAtRisk, questHealth,
 } from './types';
-import { formatXp, questClaimedXp, resolvePlanXp, taskXp, xpToGate } from './xp';
+import {
+  MILESTONE_BONUS_XP, QUEST_COMPLETION_XP, blockingMission, formatXp,
+  questEarnedXp, resolvePlanXp, taskXp,
+} from './xp';
+import {
+  BADGES, type BadgeDef, badgesGained, earnedBadgeIds, questCompletionBadges,
+} from './rewards';
+import { useDialogs } from '@/components/ui/DialogProvider';
+import { burstConfetti } from '@/components/ui/Confetti';
 import type { Quest, Plan, Task, Vector, QuestStatus, TaskStatus, TaskEvent } from './types';
 import styles from './page.module.css';
 
@@ -23,12 +31,19 @@ function Sk({ w = '100%', h = 20 }: { w?: string; h?: number }) {
   return <span className={styles.skeleton} style={{ width: w, height: h }} aria-hidden />;
 }
 
+/** A quest is complete when every real mission in its roadmap is complete. */
+function allMissionsComplete(plans: Plan[]): boolean {
+  const missions = plans.filter(plan => !plan.is_unassigned);
+  return missions.length > 0 && missions.every(plan => plan.status === 'completed');
+}
+
 /* ════════════════════════════════════════════════════════════════════════
    PAGE
    ════════════════════════════════════════════════════════════════════════ */
 export default function QuestsPage() {
   const router = useRouter();
   const { session, loading: authLoading } = useAuth();
+  const { confirm } = useDialogs();
 
   const [quests, setQuests]           = useState<Quest[]>([]);
   const [active, setActive]           = useState<Quest | null>(null);
@@ -63,6 +78,20 @@ export default function QuestsPage() {
   const [vectorFilter, setVectorFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'risk' | 'completed'>('all');
   const [sortBy, setSortBy]         = useState<'deadline' | 'progress' | 'created'>('deadline');
+
+  /* Mission carousel */
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const [carouselEdge, setCarouselEdge] = useState({ start: true, end: false });
+  const [carouselOverflow, setCarouselOverflow] = useState(false);
+  const [carouselIndex, setCarouselIndex] = useState(0);
+
+  /* Reward celebration (mission / quest complete) */
+  const [celebration, setCelebration] = useState<{
+    kind: 'task' | 'mission' | 'quest';
+    title: string;
+    xp: number;
+    badges: BadgeDef[];
+  } | null>(null);
 
   useEffect(() => {
     if (!authLoading && !session) router.push('/auth/login');
@@ -138,9 +167,38 @@ export default function QuestsPage() {
   }, [quests, vectorFilter, statusFilter, search, sortBy]);
 
   const claimedXp = useMemo(
-    () => quests.reduce((sum, q) => sum + questClaimedXp(q.plans ?? []), 0),
+    () => quests.reduce((sum, quest) => sum + questEarnedXp(quest), 0),
     [quests]
   );
+
+  const earnedBadges = useMemo(() => earnedBadgeIds(quests), [quests]);
+
+  /* Mission carousel navigation. */
+  function syncCarouselEdges() {
+    const el = carouselRef.current;
+    if (!el) return;
+    const card = el.firstElementChild as HTMLElement | null;
+    const step = card ? card.getBoundingClientRect().width + 16 : el.clientWidth;
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    setCarouselEdge({
+      start: el.scrollLeft <= 4,
+      end: el.scrollLeft >= max - 4,
+    });
+    setCarouselOverflow(max > 4);
+    if (step > 0) {
+      const maxIndex = Math.max(0, filteredQuests.length - 1);
+      const index = Math.round(el.scrollLeft / step);
+      setCarouselIndex(Math.min(maxIndex, Math.max(0, index)));
+    }
+  }
+
+  function moveCarousel(direction: -1 | 1) {
+    const el = carouselRef.current;
+    if (!el) return;
+    const card = el.firstElementChild as HTMLElement | null;
+    const step = card ? card.getBoundingClientRect().width + 16 : el.clientWidth * 0.9;
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  }
 
   /* Keep the open quest inside the current filter set. */
   useEffect(() => {
@@ -153,6 +211,21 @@ export default function QuestsPage() {
       void loadActivity(next.id);
     }
   }, [filteredQuests, active, loadActivity]);
+
+  /* Reset the carousel when the filter set changes or the viewport resizes. */
+  useEffect(() => {
+    const el = carouselRef.current;
+    if (el) el.scrollTo({ left: 0 });
+    setCarouselIndex(0);
+    const timer = window.setTimeout(syncCarouselEdges, 60);
+    return () => window.clearTimeout(timer);
+  }, [vectorFilter, statusFilter, search, sortBy, filteredQuests.length]);
+
+  useEffect(() => {
+    const onResize = () => syncCarouselEdges();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [filteredQuests.length]);
 
   async function openQuest(quest: Quest) {
     if (!session?.user.id) return;
@@ -187,12 +260,14 @@ export default function QuestsPage() {
       if (!full) return null;
 
       const nextList = quests.map(q => q.id === full.id ? { ...q, ...full } : q);
-      const nextClaimed = nextList.reduce((sum, q) => sum + questClaimedXp(q.plans ?? []), 0);
       const resolved: Quest = {
         ...full,
-        claimedXp: nextClaimed,
-        plans: resolvePlanXp(full.plans ?? [], nextClaimed),
+        plans: resolvePlanXp(full.plans ?? []),
       };
+      const nextClaimed = nextList
+        .map(q => (q.id === resolved.id ? resolved : q))
+        .reduce((sum, q) => sum + questEarnedXp(q), 0);
+      resolved.claimedXp = nextClaimed;
 
       setQuests(nextList.map(q => q.id === resolved.id
         ? { ...q, plans: resolved.plans, progress: resolved.progress, stats: resolved.stats, claimedXp: nextClaimed }
@@ -212,13 +287,20 @@ export default function QuestsPage() {
   async function handleSetTaskStatus(task: Task, status: TaskStatus) {
     const plan = active?.plans?.find(p => p.id === task.plan_id);
     if (plan?.locked) {
-      showToast('error', 'This milestone is locked. Claim more XP to open it.');
+      const blocker = active ? blockingMission(active.plans ?? [], plan) : null;
+      showToast(
+        'error',
+        blocker
+          ? `“${plan.title}” is locked. Complete “${blocker.title}” first.`
+          : 'This mission is locked.'
+      );
       return;
     }
 
     const lockedBefore = new Set(
       (active?.plans ?? []).filter(p => p.locked).map(p => p.id)
     );
+    const badgesBefore = earnedBadgeIds(quests);
     const gained = status === 'completed' && task.status !== 'completed' ? taskXp(task) : 0;
 
     const ok = await setTaskStatus(task.id, status, task.status);
@@ -228,12 +310,65 @@ export default function QuestsPage() {
     }
 
     const updated = await refreshActive();
+    const planAfter = updated?.plans?.find(p => p.id === task.plan_id);
+    const missionCompleted = Boolean(
+      status === 'completed'
+      && plan
+      && plan.status !== 'completed'
+      && planAfter?.status === 'completed'
+    );
+
+    if (status === 'completed' && task.status !== 'completed') {
+      burstConfetti(missionCompleted ? 'large' : 'small');
+    }
+
+    /* The final mission completing finishes the whole quest automatically. */
+    if (
+      updated
+      && status === 'completed'
+      && allMissionsComplete(updated.plans ?? [])
+      && updated.status !== 'completed'
+      && session?.user.id
+    ) {
+      const statusOk = await updateQuestStatus(updated.id, session.user.id, 'completed');
+      if (statusOk) {
+        const finished: Quest = { ...updated, status: 'completed' };
+        const afterBadges = earnedBadgeIds(
+          quests.map(quest => (quest.id === finished.id ? { ...quest, ...finished } : quest))
+        );
+        setQuests(prev => prev.map(quest => (
+          quest.id === finished.id
+            ? { ...quest, status: 'completed', plans: finished.plans, progress: finished.progress }
+            : quest
+        )));
+        setActive(prev => (prev ? { ...prev, status: 'completed' } : prev));
+        burstConfetti('large');
+        setCelebration({
+          kind: 'quest',
+          title: finished.title,
+          xp: gained + MILESTONE_BONUS_XP + QUEST_COMPLETION_XP,
+          badges: badgesGained(badgesBefore, afterBadges),
+        });
+        return;
+      }
+    }
+
+    if (missionCompleted && planAfter) {
+      setCelebration({
+        kind: 'mission',
+        title: planAfter.title,
+        xp: gained + MILESTONE_BONUS_XP,
+        badges: [],
+      });
+      return;
+    }
+
     const unlocked = (updated?.plans ?? []).filter(p => lockedBefore.has(p.id) && !p.locked);
 
     if (status === 'completed') {
-      const reward = gained > 0 ? `+${gained} XP claimed · ` : '';
+      const reward = gained > 0 ? `+${gained} XP earned · ` : '';
       if (unlocked.length > 0) {
-        showToast('success', `${reward}🔓 Milestone unlocked — ${unlocked[0].title}`);
+        showToast('success', `${reward}Mission unlocked — ${unlocked[0].title}`);
       } else {
         showToast('success', `${reward}Task completed.`);
       }
@@ -251,11 +386,30 @@ export default function QuestsPage() {
   }
 
   async function handleDeleteTask(taskId: string) {
-    if (!confirm('Delete this task?')) return;
+    const task = (active?.plans ?? []).flatMap(p => p.tasks ?? []).find(t => t.id === taskId);
+    const okay = await confirm({
+      title: 'Delete task?',
+      message: task
+        ? <>“{task.title}” and its activity history will be removed. This cannot be undone.</>
+        : 'This task and its history will be removed. This cannot be undone.',
+      confirmLabel: 'Delete task',
+      tone: 'danger',
+    });
+    if (!okay) return;
     const ok = await deleteTask(taskId);
     if (!ok) { showToast('error', 'Could not delete the task.'); return; }
     showToast('success', 'Task deleted.');
     await refreshActive();
+  }
+
+  async function requestDeletePlan(plan: Plan) {
+    const okay = await confirm({
+      title: 'Delete mission?',
+      message: <>“{plan.title}” and every task inside it will be removed. This cannot be undone.</>,
+      confirmLabel: 'Delete mission',
+      tone: 'danger',
+    });
+    if (okay) await handleDeletePlan(plan.id);
   }
 
   async function handleDeletePlan(planId: string) {
@@ -267,11 +421,49 @@ export default function QuestsPage() {
 
   async function handleQuestStatus(id: string, status: QuestStatus) {
     if (!session?.user.id) return;
+    if (status === 'cancelled') {
+      const okay = await confirm({
+        title: 'Cancel this quest?',
+        message: 'The quest keeps its history and can be reopened later. Missions and tasks stay available.',
+        confirmLabel: 'Cancel quest',
+        cancelLabel: 'Keep active',
+        tone: 'danger',
+      });
+      if (!okay) return;
+    }
+
+    const badgesBefore = earnedBadgeIds(quests);
     const ok = await updateQuestStatus(id, session.user.id, status);
     if (!ok) { showToast('error', 'Could not update quest status.'); return; }
-    setQuests(prev => prev.map(q => q.id === id ? { ...q, status } : q));
+
+    const nextQuests = quests.map(q => (q.id === id ? { ...q, status } : q));
+    setQuests(nextQuests);
     if (active?.id === id) setActive(prev => prev ? { ...prev, status } : prev);
+
+    if (status === 'completed') {
+      const finished = nextQuests.find(q => q.id === id);
+      const afterBadges = earnedBadgeIds(nextQuests);
+      burstConfetti('large');
+      setCelebration({
+        kind: 'quest',
+        title: finished?.title ?? active?.title ?? 'Quest complete',
+        xp: QUEST_COMPLETION_XP,
+        badges: badgesGained(badgesBefore, afterBadges),
+      });
+      return;
+    }
+
     showToast('success', `Quest marked ${status}.`);
+  }
+
+  async function requestDeleteQuest(quest: Quest) {
+    const okay = await confirm({
+      title: 'Delete this quest?',
+      message: <>“{quest.title}” and all of its missions, tasks and records will be permanently removed.</>,
+      confirmLabel: 'Delete quest',
+      tone: 'danger',
+    });
+    if (okay) await handleDeleteQuest(quest.id);
   }
 
   async function handleDeleteQuest(id: string) {
@@ -444,8 +636,9 @@ export default function QuestsPage() {
             <span className={styles.emptyQuestsIcon} aria-hidden>⚔</span>
             <h2>No quests yet</h2>
             <p>
-              A quest is a long-term goal. Break it into milestones, then execute the
-              tasks that move it forward. XP claimed from finished work unlocks what comes next.
+              A quest is a long-term goal. Break it into missions, then execute the
+              tasks that move it forward. XP lands automatically as work is finished, and
+              each mission opens when the one before it is complete.
             </p>
             <button className="btn-primary" onClick={() => setShowCreate(true)}>
               + Create your first quest
@@ -453,15 +646,55 @@ export default function QuestsPage() {
           </div>
         ) : (
           <>
-            <section className={styles.questCards} aria-label="Quests">
-              {filteredQuests.map(q => (
-                <QuestCard
-                  key={q.id}
-                  quest={q}
-                  selected={active?.id === q.id}
-                  onSelect={() => openQuest(q)}
-                />
-              ))}
+            <section className={styles.carouselSection} aria-label="Quest and mission tracks">
+              <header className={styles.carouselHead}>
+                <div>
+                  <span className={styles.panelKicker}>Mission tracks</span>
+                  <h2 className={styles.carouselTitle}>Your missions</h2>
+                </div>
+                <div className={styles.carouselControls}>
+                  <span className={styles.carouselCount}>
+                    {filteredQuests.length === 0
+                      ? 'No missions'
+                      : !carouselOverflow
+                        ? `${filteredQuests.length} ${filteredQuests.length === 1 ? 'mission' : 'missions'}`
+                        : `${Math.min(carouselIndex + 1, filteredQuests.length)} / ${filteredQuests.length}`}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.carouselBtn}
+                    onClick={() => moveCarousel(-1)}
+                    disabled={carouselEdge.start}
+                    aria-label="Previous missions"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.carouselBtn}
+                    onClick={() => moveCarousel(1)}
+                    disabled={carouselEdge.end}
+                    aria-label="Next missions"
+                  >
+                    ›
+                  </button>
+                </div>
+              </header>
+
+              <div
+                ref={carouselRef}
+                className={styles.questCards}
+                onScroll={syncCarouselEdges}
+              >
+                {filteredQuests.map(q => (
+                  <QuestCard
+                    key={q.id}
+                    quest={q}
+                    selected={active?.id === q.id}
+                    onSelect={() => openQuest(q)}
+                  />
+                ))}
+              </div>
             </section>
 
             {filteredQuests.length === 0 && (
@@ -489,15 +722,16 @@ export default function QuestsPage() {
                     claimedXp={claimedXp}
                     activity={activity}
                     activityLoading={activityLoading}
+                    earnedBadges={earnedBadges}
                     onToggleTask={handleToggleTask}
                     onSetTaskStatus={handleSetTaskStatus}
                     onEditTask={setEditTask}
                     onDeleteTask={handleDeleteTask}
                     onEditPlan={setEditPlan}
-                    onDeletePlan={handleDeletePlan}
+                    onDeletePlan={requestDeletePlan}
                     onEditQuest={() => setEditQuestOpen(true)}
                     onQuestStatus={handleQuestStatus}
-                    onDeleteQuest={handleDeleteQuest}
+                    onDeleteQuest={requestDeleteQuest}
                     onAddPlan={() => setShowAddPlan(true)}
                     onAddTask={(planId) => setAddTaskPlanId(planId)}
                   />
@@ -523,7 +757,9 @@ export default function QuestsPage() {
       {showAddPlan && active && (
         <AddPlanModal
           questId={active.id}
-          nextOrder={(active.plans?.filter(p => !p.is_unassigned).length ?? 0) + 1}
+          nextOrder={(active.plans ?? [])
+            .filter(p => !p.is_unassigned)
+            .reduce((max, p) => Math.max(max, p.ordering), 0) + 1}
           onClose={() => setShowAddPlan(false)}
           onCreated={() => { setShowAddPlan(false); refreshActive(); }}
         />
@@ -574,6 +810,10 @@ export default function QuestsPage() {
         />
       )}
 
+      {celebration && (
+        <CelebrationModal data={celebration} onClose={() => setCelebration(null)} />
+      )}
+
       {toast && (
         <div
           key={toast.id}
@@ -585,6 +825,63 @@ export default function QuestsPage() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   CELEBRATION — in-app reward popup for mission / quest completion
+   ════════════════════════════════════════════════════════════════════════ */
+function CelebrationModal({
+  data,
+  onClose,
+}: {
+  data: { kind: 'task' | 'mission' | 'quest'; title: string; xp: number; badges: BadgeDef[] };
+  onClose: () => void;
+}) {
+  const isQuest = data.kind === 'quest';
+  const isMission = data.kind === 'mission';
+
+  return (
+    <div className={styles.celebrationOverlay} onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="celebration-title">
+      <div className={styles.celebrationCard} onClick={event => event.stopPropagation()}>
+        <div className={styles.celebrationRays} aria-hidden />
+        <span className={`${styles.celebrationKicker} ${isQuest ? styles.celebrationKickerQuest : ''}`}>
+          {isQuest ? 'QUEST COMPLETE' : isMission ? 'MISSION COMPLETE' : 'TASK COMPLETE'}
+        </span>
+        <span className={styles.celebrationSigil} aria-hidden>{isQuest ? '♛' : isMission ? '✦' : '✓'}</span>
+        <h2 className={styles.celebrationTitle} id="celebration-title">{data.title}</h2>
+
+        <div className={styles.celebrationXp}>
+          <span>REWARD EARNED</span>
+          <strong>+{formatXp(data.xp)} XP</strong>
+        </div>
+
+        {data.badges.length > 0 && (
+          <div className={styles.celebrationBadges}>
+            <span className={styles.celebrationBadgesLabel}>New badge{data.badges.length === 1 ? '' : 's'} unlocked</span>
+            <div className={styles.celebrationBadgeRow}>
+              {data.badges.map(badge => (
+                <span key={badge.id} className={`${styles.celebrationBadge} ${styles[`badge_${badge.accent}`]}`}>
+                  <span aria-hidden>{badge.icon}</span>{badge.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className={styles.celebrationNote}>
+          {isQuest
+            ? 'The quest is complete. The quest bonus and badges are now yours.'
+            : isMission
+              ? 'Mission cleared. The next mission in the roadmap is now open.'
+              : 'Progress logged.'}
+        </p>
+
+        <button type="button" className="btn-primary" onClick={onClose} autoFocus>
+          {isQuest ? 'Claim the win' : 'Continue'}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -650,10 +947,11 @@ function QuestCard({
         </div>
       </div>
       <p className={styles.questCardMeta}>
-        {stats?.completedPlans ?? 0}/{stats?.totalPlans ?? 0} plans complete
+        {stats?.completedPlans ?? 0}/{stats?.totalPlans ?? 0} missions complete
         {quest.deadline && <> · Due {formatDate(quest.deadline)}</>}
         {risk && stats && stats.overdueTasks > 0 && <> · {stats.overdueTasks} overdue</>}
       </p>
+      <p className={styles.questCardXp}>+{formatXp(questEarnedXp(quest))} XP earned</p>
     </button>
   );
 }
@@ -666,6 +964,7 @@ function QuestDetail({
   claimedXp,
   activity,
   activityLoading,
+  earnedBadges,
   onToggleTask,
   onSetTaskStatus,
   onEditTask,
@@ -682,15 +981,16 @@ function QuestDetail({
   claimedXp: number;
   activity: TaskEvent[];
   activityLoading: boolean;
+  earnedBadges: Set<string>;
   onToggleTask: (t: Task) => void;
   onSetTaskStatus: (t: Task, status: TaskStatus) => void;
   onEditTask: (t: Task) => void;
   onDeleteTask: (id: string) => void;
   onEditPlan: (p: Plan) => void;
-  onDeletePlan: (id: string) => void;
+  onDeletePlan: (p: Plan) => void;
   onEditQuest: () => void;
   onQuestStatus: (id: string, s: QuestStatus) => void;
-  onDeleteQuest: (id: string) => void;
+  onDeleteQuest: (q: Quest) => void;
   onAddPlan: () => void;
   onAddTask: (planId: string) => void;
 }) {
@@ -782,20 +1082,14 @@ function QuestDetail({
               {(isActive || isPaused) && (
                 <button
                   className={styles.cancelBtn}
-                  onClick={() => {
-                    if (confirm('Cancel this quest? You can reopen it later.')) onQuestStatus(quest.id, 'cancelled');
-                  }}
+                  onClick={() => onQuestStatus(quest.id, 'cancelled')}
                 >
                   Cancel
                 </button>
               )}
               <button
                 className={styles.deleteBtn}
-                onClick={() => {
-                  if (confirm('Delete this quest and all its missions and tasks?')) {
-                    onDeleteQuest(quest.id);
-                  }
-                }}
+                onClick={() => onDeleteQuest(quest)}
               >
                 Delete
               </button>
@@ -812,7 +1106,7 @@ function QuestDetail({
                   : `${remaining} days remaining`
               }</strong> · </>
             ) : ('No deadline set · ')}
-            Health: <strong>{health.score}% {health.label}</strong> · <strong>{formatXp(claimedXp)} XP claimed</strong>
+            Health: <strong>{health.score}% {health.label}</strong> · <strong>+{formatXp(questEarnedXp(quest))} XP earned</strong>
           </p>
 
           {quest.goal && (
@@ -844,6 +1138,24 @@ function QuestDetail({
             <span className={styles.phaseItem}><i className={`${styles.phaseDot} ${styles.phaseDotActive}`} />{activeSprints} Active Sprint{activeSprints === 1 ? '' : 's'}</span>
             <span className={styles.phaseItem}><i className={`${styles.phaseDot} ${styles.phaseDotFuture}`} />{futurePhases} Future Phase{futurePhases === 1 ? '' : 's'}</span>
           </div>
+
+          <div className={styles.badgeStrip} aria-label="Achievement badges">
+            <span className={styles.badgeStripLabel}>Rewards earned</span>
+            {BADGES.filter(badge => earnedBadges.has(badge.id)).slice(0, 6).map(badge => (
+              <span
+                key={badge.id}
+                className={`${styles.badgeChip} ${styles[`badge_${badge.accent}`]}`}
+                title={badge.description}
+              >
+                <span aria-hidden>{badge.icon}</span>{badge.label}
+              </span>
+            ))}
+            {earnedBadges.size === 0 && (
+              <span className={styles.badgeStripEmpty}>
+                Complete a task to earn your first badge. Missions award XP automatically.
+              </span>
+            )}
+          </div>
         </article>
 
         {/* ── Roadmap ───────────────────────────────────────────────── */}
@@ -857,8 +1169,10 @@ function QuestDetail({
           </header>
 
           <div className={styles.xpLegend}>
-            <span className={styles.xpLegendValue}>{formatXp(claimedXp)} XP claimed</span>
-            <span className={styles.xpLegendHint}>Finish tasks to claim XP. Each milestone opens at its gate.</span>
+            <span className={styles.xpLegendValue}>+{formatXp(questEarnedXp(quest))} XP earned</span>
+            <span className={styles.xpLegendHint}>
+              Tasks award XP as you finish them. Each mission unlocks when the previous mission is complete.
+            </span>
           </div>
 
           {realPlans.length === 0 && !unassigned ? (
@@ -874,20 +1188,16 @@ function QuestDetail({
                   plan={plan}
                   index={index}
                   prevPlan={realPlans[index - 1]}
-                  claimedXp={claimedXp}
                   selected={selectedPlan?.id === plan.id}
                   onSelect={() => setSelectedPlanId(plan.id)}
                   onEdit={() => onEditPlan(plan)}
-                  onDelete={() => {
-                    if (confirm('Delete this milestone and all its tasks?')) onDeletePlan(plan.id);
-                  }}
+                  onDelete={() => onDeletePlan(plan)}
                 />
               ))}
               {unassigned && (
                 <RoadmapPlan
                   plan={unassigned}
                   index={realPlans.length}
-                  claimedXp={claimedXp}
                   selected={selectedPlan?.id === unassigned.id}
                   onSelect={() => setSelectedPlanId(unassigned.id)}
                 />
@@ -936,8 +1246,12 @@ function QuestDetail({
               <div>
                 <p className={styles.lockedNoticeTitle}>{selectedPlan.title} is locked</p>
                 <p className={styles.lockedNoticeText}>
-                  Claim {formatXp(xpToGate(selectedPlan, claimedXp))} more XP to open this milestone.
-                  Finish tasks in the current focus milestone to get there.
+                  {(() => {
+                    const blocker = blockingMission(plans, selectedPlan);
+                    return blocker
+                      ? <>Complete <strong>{blocker.title}</strong> first. Missions unlock in order and rewards arrive automatically.</>
+                      : 'Complete the previous mission to unlock this one.';
+                  })()}
                 </p>
               </div>
             </div>
@@ -986,7 +1300,7 @@ function QuestDetail({
                 <span>Showing {visibleTasks.length} of {tasks.length} tasks for this milestone</span>
                 {selectedPlan.xp_earned !== undefined && (
                   <span className={styles.execFooterXp}>
-                    {formatXp(selectedPlan.xp_earned)} / {formatXp(selectedPlan.xp_potential ?? 0)} XP claimed
+                    +{formatXp(selectedPlan.xp_earned)} / {formatXp(selectedPlan.xp_potential ?? 0)} XP earned
                   </span>
                 )}
               </footer>
@@ -1012,6 +1326,7 @@ function QuestDetail({
         <TelemetryCard quest={quest} activity={activity} claimedXp={claimedXp} />
         <DeadlinesCard quest={quest} />
         <YieldCard quest={quest} claimedXp={claimedXp} />
+        <BadgesCard earnedBadges={earnedBadges} />
         <RecentActivityCard activity={activity} loading={activityLoading} />
       </aside>
     </div>
@@ -1025,7 +1340,6 @@ function RoadmapPlan({
   plan,
   index,
   prevPlan,
-  claimedXp,
   selected,
   onSelect,
   onEdit,
@@ -1034,7 +1348,6 @@ function RoadmapPlan({
   plan: Plan;
   index: number;
   prevPlan?: Plan;
-  claimedXp: number;
   selected: boolean;
   onSelect: () => void;
   onEdit?: () => void;
@@ -1053,9 +1366,7 @@ function RoadmapPlan({
     : progress > 0 ? 'IN PROGRESS'
     : 'QUEUED';
 
-  const gate    = plan.xp_gate ?? 0;
-  const toGo    = Math.max(0, gate - claimedXp);
-  const gatePct = gate > 0 ? Math.min(100, Math.round((claimedXp / gate) * 100)) : 100;
+  const prevProgress = prevPlan?.progress ?? 0;
 
   return (
     <article
@@ -1108,20 +1419,21 @@ function RoadmapPlan({
           <span className={styles.planTaskCount}>{done}/{tasks.length} Tasks</span>
           {plan.due_date && <span className={styles.planDue}>Due {formatDate(plan.due_date)}</span>}
           {plan.is_unassigned && <span className={styles.planNote}>Tasks outside the roadmap</span>}
-          {locked && <span className={styles.planLockNote}>Unlock at {formatXp(gate)} XP · {formatXp(toGo)} to go</span>}
+          {locked && <span className={styles.planLockNote}>Locked until the previous mission is complete</span>}
           {!locked && !finished && !active && <span className={styles.planNote}>Ready to open</span>}
+          {!locked && !plan.is_unassigned && (
+            <span className={styles.planReward}>+{formatXp(plan.xp_earned ?? 0)} / {formatXp(plan.xp_potential ?? 0)} XP</span>
+          )}
         </div>
 
-        {locked && (
+        {locked && prevPlan && (
           <>
             <div className={styles.lockTrack}>
-              <div className={styles.lockFill} style={{ width: `${gatePct}%` }} />
+              <div className={styles.lockFill} style={{ width: `${prevProgress}%` }} />
             </div>
-            {prevPlan && (
-              <span className={styles.dependencyNote}>
-                Depends on {prevPlan.title} · {formatXp(gate)} XP gate
-              </span>
-            )}
+            <span className={styles.dependencyNote}>
+              Complete {prevPlan.title} to unlock · {prevProgress}% done
+            </span>
           </>
         )}
       </div>
@@ -1304,8 +1616,8 @@ function TelemetryCard({
     .join(' ');
 
   const nextLocked = (quest.plans ?? []).find(plan => plan.locked);
-  const gate = nextLocked?.xp_gate ?? 0;
-  const gatePct = gate > 0 ? Math.min(100, Math.round((claimedXp / gate) * 100)) : 0;
+  const blocker = nextLocked ? blockingMission(quest.plans ?? [], nextLocked) : null;
+  const blockerPct = blocker?.progress ?? 0;
 
   return (
     <article className={styles.railCard}>
@@ -1330,6 +1642,10 @@ function TelemetryCard({
         <div className={styles.metricRow}>
           <dt>Tasks remaining</dt>
           <dd>{remaining}</dd>
+        </div>
+        <div className={styles.metricRow}>
+          <dt>XP earned</dt>
+          <dd>+{formatXp(claimedXp)}</dd>
         </div>
       </dl>
 
@@ -1356,19 +1672,19 @@ function TelemetryCard({
 
       {nextLocked ? (
         <div className={styles.unlockBox}>
-          <span className={styles.railLabel}>Next milestone unlock</span>
+          <span className={styles.railLabel}>Next mission unlock</span>
           <p className={styles.unlockTitle}>🔒 {nextLocked.title}</p>
           <div className={styles.unlockTrack}>
-            <div className={styles.unlockFill} style={{ width: `${gatePct}%` }} />
+            <div className={styles.unlockFill} style={{ width: `${blockerPct}%` }} />
           </div>
           <span className={styles.unlockMeta}>
-            {formatXp(claimedXp)} / {formatXp(gate)} XP · {formatXp(xpToGate(nextLocked, claimedXp))} to go
+            {blocker ? `Complete ${blocker.title} · ${blockerPct}% done` : 'Complete the previous mission'}
           </span>
         </div>
       ) : (
         <div className={styles.unlockBox}>
-          <span className={styles.railLabel}>Milestone gates</span>
-          <p className={styles.unlockTitle}>All milestones unlocked</p>
+          <span className={styles.railLabel}>Mission progression</span>
+          <p className={styles.unlockTitle}>All missions unlocked</p>
         </div>
       )}
     </article>
@@ -1441,8 +1757,8 @@ function DeadlinesCard({ quest }: { quest: Quest }) {
 
 function YieldCard({ quest, claimedXp }: { quest: Quest; claimedXp: number }) {
   const plans = quest.plans ?? [];
-  const earned = plans.reduce((sum, plan) => sum + (plan.xp_earned ?? 0), 0);
-  const potential = plans.reduce((sum, plan) => sum + (plan.xp_potential ?? 0), 0);
+  const earned = questEarnedXp(quest);
+  const potential = plans.reduce((sum, plan) => sum + (plan.xp_potential ?? 0), 0) + QUEST_COMPLETION_XP;
   const pct = potential > 0 ? Math.min(100, Math.round((earned / potential) * 100)) : 0;
 
   return (
@@ -1456,7 +1772,7 @@ function YieldCard({ quest, claimedXp }: { quest: Quest; claimedXp: number }) {
 
       <div className={styles.yieldRows}>
         <div className={styles.yieldRow}>
-          <span className={styles.yieldLabel}>XP claimed</span>
+          <span className={styles.yieldLabel}>XP earned</span>
           <span className={`${styles.yieldValue} ${styles.yieldGain}`}>+{formatXp(earned)} XP</span>
         </div>
         <div className={styles.yieldRow}>
@@ -1469,15 +1785,53 @@ function YieldCard({ quest, claimedXp }: { quest: Quest; claimedXp: number }) {
         <div className={styles.yieldFill} style={{ width: `${pct}%` }} />
       </div>
       <span className={styles.yieldMeta}>
-        {pct}% of this quest's XP earned · {formatXp(claimedXp)} lifetime claimed
+        {pct}% of this quest's rewards earned · {formatXp(claimedXp)} lifetime XP
       </span>
 
       <div className={styles.yieldLegend}>
-        <span>High 80 XP</span>
-        <span>Medium 50 XP</span>
-        <span>Low 25 XP</span>
-        <span>Milestone +120 XP</span>
+        <span>Task High +80</span>
+        <span>Medium +50</span>
+        <span>Low +25</span>
+        <span>Mission +{MILESTONE_BONUS_XP}</span>
+        <span>Quest +{QUEST_COMPLETION_XP}</span>
       </div>
+    </article>
+  );
+}
+
+function BadgesCard({ earnedBadges }: { earnedBadges: Set<string> }) {
+  const earnedCount = BADGES.filter(badge => earnedBadges.has(badge.id)).length;
+
+  return (
+    <article className={styles.railCard}>
+      <header className={styles.railHead}>
+        <h3 className={styles.railTitle}>Trophy room</h3>
+        <span className={styles.railBadge}>{earnedCount}/{BADGES.length}</span>
+      </header>
+
+      <ul className={styles.badgeList}>
+        {BADGES.map(badge => {
+          const earned = earnedBadges.has(badge.id);
+          return (
+            <li
+              key={badge.id}
+              className={`${styles.badgeRow} ${earned ? styles.badgeRowEarned : ''}`}
+              title={badge.description}
+            >
+              <span className={`${styles.badgeGlyph} ${styles[`badge_${badge.accent}`]}`} aria-hidden>
+                {badge.icon}
+              </span>
+              <span className={styles.badgeCopy}>
+                <strong>{badge.label}</strong>
+                <span>{badge.description}</span>
+              </span>
+              <span className={earned ? styles.badgeEarned : styles.badgeLocked}>
+                {earned ? 'EARNED' : 'LOCKED'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </article>
   );
 }
@@ -1631,7 +1985,6 @@ interface WizardMission {
   title: string;
   description: string;
   deadline: string;
-  xpGate: string;    // claimed-XP gate (blank = sequential unlock)
   tasks: WizardTask[];
 }
 
@@ -1694,7 +2047,7 @@ function CreateQuestWizard({
     if (!newMissionTitle.trim()) return;
     setMissions(prev => [
       ...prev,
-      { id: uid(), title: newMissionTitle.trim(), description: '', deadline: '', xpGate: '', tasks: [] },
+      { id: uid(), title: newMissionTitle.trim(), description: '', deadline: '', tasks: [] },
     ]);
     setNewMissionTitle('');
   }
@@ -1756,7 +2109,6 @@ function CreateQuestWizard({
         description: m.description || undefined,
         due_date: m.deadline || undefined,
         ordering: i + 1,
-        xp_required: m.xpGate.trim() ? Math.max(0, Number(m.xpGate)) : undefined,
       });
       if (plan) {
         for (const t of m.tasks) {
@@ -2088,7 +2440,7 @@ function WizardMissionBlock({
 
       {expanded && (
         <div className={styles.wizardMissionBody}>
-          {/* Mission deadline + XP gate */}
+          {/* Mission deadline */}
           <div className={styles.missionDeadlineRow}>
             <label className={styles.fieldLabel} htmlFor={`deadline-${mission.id}`}>Mission deadline</label>
             <input
@@ -2099,20 +2451,8 @@ function WizardMissionBlock({
               onChange={e => onUpdate({ deadline: e.target.value })}
               style={{ maxWidth: '200px' }}
             />
-            <label className={styles.fieldLabel} htmlFor={`gate-${mission.id}`}>XP gate</label>
-            <input
-              id={`gate-${mission.id}`}
-              className={styles.input}
-              type="number"
-              min={0}
-              step={10}
-              value={mission.xpGate}
-              onChange={e => onUpdate({ xpGate: e.target.value })}
-              placeholder="Auto"
-              style={{ maxWidth: '120px' }}
-            />
             <span className={styles.missionGateHint}>
-              Claimed XP needed before this milestone unlocks. Blank = unlock after the previous plan.
+              XP is awarded automatically for tasks and mission completion. Missions unlock in order.
             </span>
           </div>
 
@@ -2180,7 +2520,6 @@ function AddPlanModal({
   const [title,   setTitle]   = useState('');
   const [desc,    setDesc]    = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [xpGate,  setXpGate]  = useState('');
   const [saving,  setSaving]  = useState(false);
   const [err,     setErr]     = useState('');
 
@@ -2193,7 +2532,6 @@ function AddPlanModal({
       description: desc.trim() || undefined,
       due_date: dueDate || undefined,
       ordering: nextOrder,
-      xp_required: xpGate.trim() ? Math.max(0, Number(xpGate)) : undefined,
     });
     setSaving(false);
     if (!p) { setErr('Failed to create mission.'); return; }
@@ -2215,11 +2553,9 @@ function AddPlanModal({
           <input id="pdd" className={styles.input} type="date" value={dueDate}
             onChange={e => setDueDate(e.target.value)} />
         </Field>
-        <Field label="XP gate (optional)" id="pxp">
-          <input id="pxp" className={styles.input} type="number" min={0} step={10} value={xpGate}
-            onChange={e => setXpGate(e.target.value)} placeholder="Auto — unlock after the previous plan" />
-        </Field>
-        <p className={styles.fieldHint}>Claimed XP needed before this milestone opens.</p>
+        <p className={styles.fieldHint}>
+          Rewards are automatic: tasks award XP, finishing this mission adds +{MILESTONE_BONUS_XP} XP.
+        </p>
         {err && <p className={styles.fieldError} role="alert">{err}</p>}
         <div className={styles.modalFooter}>
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
@@ -2404,12 +2740,11 @@ function EditPlanModal({
 }: {
   plan: Plan;
   onClose: () => void;
-  onSave: (payload: { title: string; description: string | null; due_date: string | null; xp_required: number | null }) => Promise<boolean>;
+  onSave: (payload: { title: string; description: string | null; due_date: string | null }) => Promise<boolean>;
 }) {
   const [title,   setTitle]   = useState(plan.title);
   const [desc,    setDesc]    = useState(plan.description ?? '');
   const [dueDate, setDueDate] = useState(plan.due_date ?? '');
-  const [xpGate,  setXpGate]  = useState(plan.xp_required != null ? String(plan.xp_required) : '');
   const [saving,  setSaving]  = useState(false);
   const [err,     setErr]     = useState('');
 
@@ -2422,7 +2757,6 @@ function EditPlanModal({
       title: title.trim(),
       description: desc.trim() ? desc.trim() : null,
       due_date: dueDate || null,
-      xp_required: xpGate.trim() ? Math.max(0, Number(xpGate)) : null,
     });
     setSaving(false);
     if (!ok) setErr('Failed to save the mission.');
@@ -2443,11 +2777,9 @@ function EditPlanModal({
           <input id="epdd" className={styles.input} type="date" value={dueDate}
             onChange={e => setDueDate(e.target.value)} />
         </Field>
-        <Field label="XP gate (optional)" id="epxp">
-          <input id="epxp" className={styles.input} type="number" min={0} step={10} value={xpGate}
-            onChange={e => setXpGate(e.target.value)} placeholder="Auto — unlock after the previous plan" />
-        </Field>
-        <p className={styles.fieldHint}>Claimed XP needed before this milestone opens. Leave blank for sequential unlocking.</p>
+        <p className={styles.fieldHint}>
+          XP can’t be set manually. Completing this mission awards +{MILESTONE_BONUS_XP} XP automatically.
+        </p>
         {err && <p className={styles.fieldError} role="alert">{err}</p>}
         <div className={styles.modalFooter}>
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>

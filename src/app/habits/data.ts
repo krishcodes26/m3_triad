@@ -21,6 +21,195 @@ export type HabitInput = demo.HabitInput;
 export type HabitsSnapshot = demo.HabitsSnapshot;
 export { isLocalHabitId } from '@/lib/habits/local';
 
+export interface HabitSyncResult {
+  synced: number;
+  failed: number;
+  remaining: number;
+}
+
+type Row = Record<string, unknown>;
+type DbError = { code?: string; message?: string } | null;
+
+/* ── Schema-drift tolerant writes ────────────────────────────────────────── */
+
+/**
+ * The hosted project may lag behind the migration files. If PostgREST reports
+ * an unknown column (PGRST204 / 42703), drop that column from the payload and
+ * retry. Core columns always exist, so the write still lands instead of
+ * silently falling back to the device store.
+ */
+function missingColumn(error: DbError): string | null {
+  if (!error) return null;
+  const message = error.message ?? '';
+  if (error.code !== 'PGRST204' && error.code !== '42703' && !/column/i.test(message)) {
+    return null;
+  }
+  const postgrest = message.match(/Could not find the '([^']+)' column/i);
+  if (postgrest) return postgrest[1];
+  const postgres = message.match(/column "([^"]+)"/i);
+  if (postgres) return postgres[1];
+  return null;
+}
+
+async function insertRow(table: 'habits' | 'habit_check_ins', row: Row) {
+  const payload: Row = { ...row };
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const { data, error } = await supabase.from(table).insert(payload).select('*').single();
+    if (!error) return { data, error: null };
+    const column = missingColumn(error);
+    if (!column || !(column in payload)) return { data: null, error };
+    console.warn(`${table}.${column} is missing on the server; retrying without it.`);
+    delete payload[column];
+  }
+  return { data: null, error: { message: `Could not insert into ${table}` } };
+}
+
+async function updateRow(table: 'habits' | 'habit_check_ins', id: string, row: Row) {
+  const payload: Row = { ...row };
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const { data, error } = await supabase
+      .from(table)
+      .update(payload)
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (!error) return { data, error: null };
+    const column = missingColumn(error);
+    if (!column || !(column in payload)) return { data: null, error };
+    console.warn(`${table}.${column} is missing on the server; retrying without it.`);
+    delete payload[column];
+  }
+  return { data: null, error: { message: `Could not update ${table}` } };
+}
+
+function habitToRow(userId: string, habit: Habit): Row {
+  return {
+    user_id: userId,
+    name: habit.name,
+    description: habit.description,
+    vector: habit.vector,
+    frequency: habit.frequency,
+    schedule_days: JSON.stringify({ kind: habit.kind, days: habit.schedule_days }),
+    schedule_time: habit.schedule_time ?? null,
+    target_value: habit.target_value,
+    target_unit: habit.target_unit,
+    completion_rule: habit.completion_rule,
+    status: habit.status,
+    timezone: typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
+    reminder_enabled: true,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+async function writeCheckIn(
+  habitId: string,
+  date: string,
+  status: CheckInStatus,
+  value: number | null,
+  note: string | null,
+) {
+  const { data: existing, error: findError } = await supabase
+    .from('habit_check_ins')
+    .select('id')
+    .eq('habit_id', habitId)
+    .eq('scheduled_date', date)
+    .limit(1)
+    .maybeSingle();
+
+  if (findError) return { data: null, error: findError };
+
+  const row: Row = {
+    habit_id: habitId,
+    scheduled_date: date,
+    status,
+    completion_value: value,
+    note,
+    source: 'manual',
+    updated_at: new Date().toISOString(),
+  };
+
+  return existing?.id
+    ? updateRow('habit_check_ins', existing.id, row)
+    : insertRow('habit_check_ins', row);
+}
+
+/* ── Local → cloud reconciliation ────────────────────────────────────────── */
+
+const syncInFlight = new Map<string, Promise<HabitSyncResult>>();
+
+/**
+ * Copy every protocol and check-in that was written to the device store up to
+ * the cloud. Successful rows are removed from the local overlay, so the banner
+ * disappears once sync works instead of persisting forever.
+ */
+export function syncLocalHabits(userId: string): Promise<HabitSyncResult> {
+  const running = syncInFlight.get(userId);
+  if (running) return running;
+
+  const task = (async (): Promise<HabitSyncResult> => {
+    if (isDemoMode()) return { synced: 0, failed: 0, remaining: 0 };
+
+    const snapshot = local.getLocalSnapshot(userId);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { synced: 0, failed: 0, remaining: snapshot.habits.length };
+    }
+
+    let synced = 0;
+    let failed = 0;
+
+    for (const habit of snapshot.habits) {
+      let cloudId = local.getLocalMapping(userId, habit.id);
+
+      if (!cloudId) {
+        const { data, error } = await insertRow('habits', habitToRow(userId, habit));
+        if (error || !data) {
+          if (error) console.error('syncLocalHabits (protocol kept on device):', error);
+          failed += 1;
+          continue;
+        }
+        cloudId = data.id as string;
+        local.setLocalMapping(userId, habit.id, cloudId);
+      }
+
+      const pending = snapshot.checkIns.filter(checkIn => checkIn.habit_id === habit.id);
+      let checkInsFailed = 0;
+      for (const checkIn of pending) {
+        const result = await writeCheckIn(
+          cloudId,
+          checkIn.scheduled_date,
+          checkIn.status,
+          checkIn.completion_value,
+          checkIn.note,
+        );
+        if (result.data) local.removeLocalCheckIn(userId, habit.id, checkIn.scheduled_date);
+        else checkInsFailed += 1;
+      }
+
+      if (checkInsFailed > 0) {
+        // Keep the local protocol + mapping so the next retry resumes instead
+        // of creating a duplicate cloud row.
+        failed += 1;
+        continue;
+      }
+
+      local.removeLocalHabit(userId, habit.id);
+      local.clearLocalMapping(userId, habit.id);
+      synced += 1;
+    }
+
+    return {
+      synced,
+      failed,
+      remaining: local.getLocalSnapshot(userId).habits.length,
+    };
+  })().finally(() => {
+    syncInFlight.delete(userId);
+  });
+
+  syncInFlight.set(userId, task);
+  return task;
+}
+
 /* ── Local overlay merge ─────────────────────────────────────────────────── */
 
 function mergeHabits(liveHabits: Habit[], localHabits: Habit[]): Habit[] {
@@ -106,6 +295,14 @@ function inputToRow(userId: string, input: HabitInput) {
 export async function getHabits(userId: string): Promise<HabitsSnapshot> {
   if (isDemoMode()) return demo.getHabits(userId);
 
+  // Reconnect first: anything written to the device while the cloud was
+  // unreachable is copied up before the snapshot is read.
+  try {
+    await syncLocalHabits(userId);
+  } catch (error) {
+    console.error('getHabits local → cloud sync:', error);
+  }
+
   const localSnapshot = local.getLocalSnapshot(userId);
 
   const { data: rows, error } = await supabase
@@ -142,11 +339,7 @@ export async function getHabits(userId: string): Promise<HabitsSnapshot> {
 export async function createHabit(userId: string, input: HabitInput): Promise<Habit | null> {
   if (isDemoMode()) return demo.createHabit(userId, input);
 
-  const { data, error } = await supabase
-    .from('habits')
-    .insert(inputToRow(userId, input))
-    .select('*')
-    .single();
+  const { data, error } = await insertRow('habits', inputToRow(userId, input));
 
   if (error || !data) {
     if (error) console.error('createHabit (saving locally):', error);
@@ -159,13 +352,8 @@ export async function updateHabit(userId: string, habitId: string, input: HabitI
   if (isDemoMode()) return demo.updateHabit(habitId, input);
   if (local.isLocalHabitId(habitId)) return local.updateLocalHabit(userId, habitId, input);
 
-  const { user_id: _ignored, status: _status, ...payload } = inputToRow('', input);
-  const { data, error } = await supabase
-    .from('habits')
-    .update(payload)
-    .eq('id', habitId)
-    .select('*')
-    .single();
+  const { user_id: _ignored, status: _status, ...payload } = inputToRow(userId, input);
+  const { data, error } = await updateRow('habits', habitId, payload);
 
   if (error || !data) {
     if (error) console.error('updateHabit:', error);
@@ -187,34 +375,7 @@ export async function saveCheckIn(
     return local.saveLocalCheckIn(userId, habitId, date, status, value, note);
   }
 
-  const { data: existing, error: findError } = await supabase
-    .from('habit_check_ins')
-    .select('id')
-    .eq('habit_id', habitId)
-    .eq('scheduled_date', date)
-    .limit(1)
-    .maybeSingle();
-
-  if (findError) {
-    console.error('saveCheckIn lookup (saving locally):', findError);
-    return local.saveLocalCheckIn(userId, habitId, date, status, value, note);
-  }
-
-  const payload = {
-    habit_id: habitId,
-    scheduled_date: date,
-    status,
-    completion_value: value,
-    note,
-    source: 'manual',
-    updated_at: new Date().toISOString(),
-  };
-
-  const query = existing?.id
-    ? supabase.from('habit_check_ins').update(payload).eq('id', existing.id).select('*').single()
-    : supabase.from('habit_check_ins').insert(payload).select('*').single();
-
-  const { data, error } = await query;
+  const { data, error } = await writeCheckIn(habitId, date, status, value, note);
   if (error || !data) {
     if (error) console.error('saveCheckIn (saving locally):', error);
     return local.saveLocalCheckIn(userId, habitId, date, status, value, note);

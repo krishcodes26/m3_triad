@@ -1,16 +1,17 @@
 /**
- * XP claim engine for the quest roadmap.
+ * XP reward engine for the quest roadmap.
  *
- * XP is never invented: it is *claimed* from finished work.
- *   - every completed task credits its configured yield
- *   - a fully completed milestone credits the milestone bonus
+ * XP is never entered by hand: it is *earned* from finished work.
+ *   - every completed task credits its priority yield
+ *   - every fully completed mission (milestone/plan) credits a mission bonus
+ *   - completing an entire quest credits a large quest bonus + badges
  *
- * Milestones unlock when the user's claimed XP reaches their gate. An explicit
- * gate can be stored per milestone; otherwise the roadmap unlocks sequentially:
- * the XP needed to finish every earlier milestone.
+ * Missions unlock sequentially: the first mission is always open and every
+ * later mission opens only when the mission before it is completed. XP is a
+ * reward, not a currency the user can spend or set.
  */
 
-import type { Plan, Task } from './types';
+import type { Plan, Quest } from './types';
 
 /** Task yield by priority (1 = high, 2 = medium, 3 = low). */
 export const TASK_XP_BY_PRIORITY: Record<number, number> = {
@@ -21,14 +22,17 @@ export const TASK_XP_BY_PRIORITY: Record<number, number> = {
 
 export const DEFAULT_TASK_XP = 50;
 
-/** Verified-milestone bonus, mirrors `mission:milestone_verified`. */
+/** Bonus for completing every task in a mission (milestone/plan). */
 export const MILESTONE_BONUS_XP = 120;
 
-export function taskXp(task: Pick<Task, 'priority'>): number {
+/** Bonus for completing an entire quest (every mission finished). */
+export const QUEST_COMPLETION_XP = 500;
+
+export function taskXp(task: { priority: number }): number {
   return TASK_XP_BY_PRIORITY[task.priority] ?? DEFAULT_TASK_XP;
 }
 
-export function taskClaimedXp(task: Task): number {
+export function taskClaimedXp(task: { status: string; priority: number }): number {
   return task.status === 'completed' ? taskXp(task) : 0;
 }
 
@@ -54,57 +58,82 @@ export function questClaimedXp(plans: Plan[]): number {
   return plans.reduce((sum, plan) => sum + planEarnedXp(plan), 0);
 }
 
-/**
- * Default gate for the milestone at `index`: the XP needed to finish all the
- * milestones before it. The first milestone is always open.
- */
-export function defaultPlanGate(plans: Plan[], index: number): number {
-  const realPlans = plans.filter(plan => !plan.is_unassigned);
-  return realPlans
-    .slice(0, index)
-    .reduce((sum, plan) => sum + planPotentialXp(plan), 0);
+/** XP earned inside one quest, including its completion bonus when finished. */
+export function questEarnedXp(quest: Pick<Quest, 'status' | 'plans'>): number {
+  const plans = quest.plans ?? [];
+  const earned = plans.reduce((sum, plan) => sum + planEarnedXp(plan), 0);
+  return earned + (quest.status === 'completed' ? QUEST_COMPLETION_XP : 0);
 }
 
-export function planGate(plan: Plan, plans: Plan[], index: number): number {
-  if (plan.is_unassigned) return 0;
-  if (typeof plan.xp_required === 'number' && plan.xp_required > 0) {
-    return plan.xp_required;
-  }
-  return defaultPlanGate(plans, index);
+/** Total XP claimed across every quest, including quest completion bonuses. */
+export function totalClaimedXp(quests: Pick<Quest, 'status' | 'plans'>[]): number {
+  return quests.reduce((sum, quest) => sum + questEarnedXp(quest), 0);
+}
+
+export function planPotentialTotal(plans: Plan[]): number {
+  return plans.reduce((sum, plan) => sum + planPotentialXp(plan), 0);
 }
 
 /**
- * Annotate plans with their gate, claimed XP, lock state and which milestone is
- * the current focus. Returns new objects so React re-renders reliably.
+ * A mission is unlocked when every mission before it is completed. The first
+ * mission is always open. Unassigned tasks (no mission) are never locked.
  */
-export function resolvePlanXp(plans: Plan[], claimedXp: number): Plan[] {
-  const realPlans = plans.filter(plan => !plan.is_unassigned);
+export function missionUnlocked(plans: Plan[], plan: Plan): boolean {
+  if (plan.is_unassigned) return true;
+  const ordered = [...plans]
+    .filter(item => !item.is_unassigned)
+    .sort((a, b) => a.ordering - b.ordering);
+  const index = ordered.findIndex(item => item.id === plan.id);
+  if (index <= 0) return true;
+  return ordered[index - 1].status === 'completed';
+}
 
-  const gates = new Map<string, number>();
-  realPlans.forEach((plan, index) => gates.set(plan.id, planGate(plan, plans, index)));
+/**
+ * Annotate plans with their earned/potential XP, lock state and which mission
+ * is the current focus. Locking is strictly sequential — never XP-gated.
+ */
+export function resolvePlanXp(plans: Plan[], _claimedXp = 0): Plan[] {
+  const ordered = [...plans]
+    .filter(plan => !plan.is_unassigned)
+    .sort((a, b) => a.ordering - b.ordering);
 
-  const withGates = plans.map(plan => {
-    const gate = gates.get(plan.id) ?? 0;
+  const unlockedIds = new Set<string>();
+  ordered.forEach((plan, index) => {
+    if (index === 0) {
+      unlockedIds.add(plan.id);
+      return;
+    }
+    if (ordered[index - 1].status === 'completed') unlockedIds.add(plan.id);
+  });
+
+  const withXp = plans.map(plan => {
     const completed = plan.status === 'completed';
+    const unlocked = plan.is_unassigned || unlockedIds.has(plan.id) || completed;
     return {
       ...plan,
-      xp_gate: gate,
+      xp_gate: 0,
       xp_earned: planEarnedXp(plan),
       xp_potential: planPotentialXp(plan),
-      locked: !completed && !plan.is_unassigned && claimedXp < gate,
+      locked: !unlocked,
     };
   });
 
-  // The current focus is the unlocked milestone with activity, else the first
-  // unlocked, unfinished milestone.
-  const candidates = withGates.filter(plan => !plan.is_unassigned && !plan.locked && plan.status !== 'completed');
-  const active = candidates.find(plan => (plan.progress ?? 0) > 0) ?? candidates[0] ?? null;
+  // The current focus is the first unlocked, unfinished, real mission.
+  const active = withXp
+    .filter(plan => !plan.is_unassigned && !plan.locked && plan.status !== 'completed')
+    .sort((a, b) => a.ordering - b.ordering)[0] ?? null;
 
-  return withGates.map(plan => ({ ...plan, is_active: active ? plan.id === active.id : false }));
+  return withXp.map(plan => ({ ...plan, is_active: active ? plan.id === active.id : false }));
 }
 
-export function xpToGate(plan: Plan, claimedXp: number): number {
-  return Math.max(0, (plan.xp_gate ?? 0) - claimedXp);
+/** The mission that must be completed before `plan` can open. */
+export function blockingMission(plans: Plan[], plan: Plan): Plan | null {
+  if (plan.is_unassigned) return null;
+  const ordered = [...plans]
+    .filter(item => !item.is_unassigned)
+    .sort((a, b) => a.ordering - b.ordering);
+  const index = ordered.findIndex(item => item.id === plan.id);
+  return index > 0 ? ordered[index - 1] : null;
 }
 
 export function formatXp(value: number): string {

@@ -15,7 +15,7 @@
 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
 .page {
-  padding: var(--sp-6) var(--content-pad);
+  padding: var(--sp-6) var(--content-pad) var(--sp-16);
   display: flex;
   flex-direction: column;
   gap: var(--sp-5);
@@ -755,7 +755,7 @@
   font-weight: var(--fw-medium);
 }
 .planStatus {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   padding: 2px 8px;
@@ -787,7 +787,7 @@
 .planIconBtn { font-size: 14px; }
 
 .blockedBadge {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.04em;
   color: var(--red-deep);
@@ -845,7 +845,7 @@
 .taskRowSkipped:hover { opacity: 0.7; }
 
 .overdueTag {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   color: var(--red-deep);
@@ -895,9 +895,9 @@
   color: var(--muted-ink);
 }
 .taskDesc {
-  font-size: var(--text-11);
-  color: var(--muted-ink);
-  line-height: 1.4;
+  font-size: var(--text-12);
+  color: #464555;
+  line-height: 1.5;
 }
 .taskMeta {
   display: flex;
@@ -907,7 +907,7 @@
   flex-wrap: wrap;
 }
 .taskPriority {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.04em;
   padding: 1px 6px;
@@ -931,7 +931,7 @@
   flex-shrink: 0;
 }
 .taskStatus {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.04em;
   padding: 2px 7px;
@@ -949,7 +949,7 @@
 
 .taskStatusSelect {
   font-family: inherit;
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.04em;
   padding: 3px 18px 3px 7px;
@@ -1014,7 +1014,7 @@
    ════════════════════════════════════════════════════════════════════════════ */
 .vecChip {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--text-11);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   padding: 2px 8px;
@@ -1258,7 +1258,7 @@
   background: var(--gray-200);
   border: 2px solid var(--gray-200);
   color: var(--muted-ink);
-  font-size: 11px;
+  font-size: var(--text-11);
   font-weight: var(--fw-extrabold);
   display: flex;
   align-items: center;
@@ -1593,7 +1593,7 @@
 .detailTabActive,
 .detailTabActive:hover { background: var(--ink); color: var(--surface); }
 .tabCount {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   line-height: 1.4;
   padding: 0 6px;
@@ -1751,15 +1751,25 @@
 
 /* ── Quest track cards ────────────────────────────────────────────────────── */
 .questCards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   gap: var(--sp-4);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 6px;
+}
+.questCards::-webkit-scrollbar { display: none; }
+.questCards > * {
+  flex: 0 0 calc((100% - var(--sp-4) * 2) / 3);
+  scroll-snap-align: start;
 }
 
 .questCard {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   text-align: left;
   background: var(--surface);
   border: 2px solid var(--ink);
@@ -1790,7 +1800,7 @@
 }
 
 .healthChip {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   padding: 2px 7px;
@@ -1815,17 +1825,17 @@
 }
 
 .questCardDesc {
-  font-size: var(--text-11);
+  font-size: var(--text-13);
   font-weight: var(--fw-regular);
   letter-spacing: 0;
   text-transform: none;
-  color: var(--muted-ink);
-  line-height: 1.45;
+  color: #464555;
+  line-height: 1.5;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 30px;
+  min-height: 40px;
 }
 
 .questCardProgressRow {
@@ -1857,16 +1867,24 @@
   transition: width 0.35s ease;
 }
 .questCardMeta {
-  font-size: 10px;
+  font-size: var(--text-12);
   font-weight: var(--fw-semibold);
-  color: var(--muted-ink);
+  color: #464555;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  line-height: 1.5;
+}
+.questCardXp {
+  font-size: var(--text-11);
+  font-weight: var(--fw-extrabold);
+  color: var(--green-accent);
   letter-spacing: 0.02em;
   text-transform: none;
 }
 
 /* ── Filter extras ────────────────────────────────────────────────────────── */
 .filterCount {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   line-height: 1.4;
   padding: 0 5px;
@@ -1884,7 +1902,7 @@
   gap: 6px;
 }
 .sortLabel {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1979,7 +1997,7 @@
   color: var(--ink);
 }
 .railBadge {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   padding: 1px 7px;
   border-radius: 2px;
@@ -1989,7 +2007,7 @@
 }
 .railIcon { color: var(--muted-ink); font-size: 13px; }
 .railLabel {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2037,7 +2055,7 @@
   justify-content: flex-end;
 }
 .riskChip {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   padding: 2px 7px;
@@ -2078,7 +2096,7 @@
 }
 .dodLabel {
   display: block;
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2100,7 +2118,7 @@
   margin-top: var(--sp-1);
 }
 .progressHeadLabel {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2135,7 +2153,7 @@
   align-items: center;
   gap: var(--sp-4);
   flex-wrap: wrap;
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-semibold);
   color: var(--muted-ink);
 }
@@ -2165,7 +2183,7 @@
 }
 .panelKicker {
   display: block;
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -2224,7 +2242,7 @@
   color: var(--purple-deep);
   letter-spacing: 0.02em;
 }
-.xpLegendHint { font-size: 10px; color: var(--muted-ink); font-weight: var(--fw-medium); }
+.xpLegendHint { font-size: var(--text-10); color: var(--muted-ink); font-weight: var(--fw-medium); }
 
 /* ── Plan cards ───────────────────────────────────────────────────────────── */
 .planList {
@@ -2276,7 +2294,7 @@
   flex-wrap: wrap;
 }
 .planCardNum {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.08em;
   color: var(--muted-ink);
@@ -2306,7 +2324,7 @@
   font-variant-numeric: tabular-nums;
 }
 .planStatusChip {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   padding: 2px 7px;
@@ -2321,9 +2339,9 @@
 .statusLocked      { background: var(--gray-200); border-color: var(--gray-muted); color: var(--muted-ink); }
 
 .planCardDesc {
-  font-size: var(--text-12);
-  color: var(--muted-ink);
-  line-height: 1.45;
+  font-size: var(--text-13);
+  color: #464555;
+  line-height: 1.55;
 }
 .planCardTrack {
   height: 6px;
@@ -2345,12 +2363,12 @@
   align-items: center;
   gap: var(--sp-3);
   flex-wrap: wrap;
-  font-size: 10px;
+  font-size: var(--text-10);
   color: var(--muted-ink);
   font-weight: var(--fw-semibold);
 }
 .planTaskCount {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   color: var(--ink);
   background: var(--gray-100);
@@ -2375,7 +2393,7 @@
   transition: width 0.35s ease;
 }
 .dependencyNote {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-semibold);
   color: var(--purple-deep);
 }
@@ -2424,7 +2442,7 @@
 .criticalText { flex: 1; min-width: 160px; }
 .criticalKicker {
   display: block;
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2438,7 +2456,7 @@
   line-height: 1.35;
 }
 .xpChip {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.03em;
   color: var(--purple-deep);
@@ -2449,7 +2467,7 @@
   white-space: nowrap;
 }
 .duePill {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.05em;
   color: var(--red-deep);
@@ -2495,7 +2513,7 @@
 .execSkipped { opacity: 0.5; }
 
 .execNum {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
@@ -2519,7 +2537,7 @@
 .execRow:hover .taskDeleteBtn { opacity: 1; }
 
 .xpChipSmall {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.03em;
   color: var(--purple-deep);
@@ -2539,7 +2557,7 @@
   padding: var(--sp-3) var(--sp-5);
   border-top: 1px solid var(--gray-200);
   background: var(--soft-gray);
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-semibold);
   color: var(--muted-ink);
 }
@@ -2569,7 +2587,7 @@
 }
 
 .recordCount {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.04em;
   color: var(--muted-ink);
@@ -2591,7 +2609,7 @@
   border-bottom: 1px dashed var(--gray-100);
 }
 .metricRow:last-child { border-bottom: none; }
-.metricRow dt { font-size: 11px; color: var(--muted-ink); font-weight: var(--fw-medium); }
+.metricRow dt { font-size: var(--text-11); color: var(--muted-ink); font-weight: var(--fw-medium); }
 .metricRow dd {
   font-size: var(--text-12);
   color: var(--ink);
@@ -2601,7 +2619,7 @@
 }
 
 .scheduleBadge {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.03em;
   text-align: center;
@@ -2655,7 +2673,7 @@
   transition: width 0.35s ease;
 }
 .unlockMeta {
-  font-size: 10px;
+  font-size: var(--text-10);
   font-weight: var(--fw-semibold);
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
@@ -2672,7 +2690,7 @@
 }
 .deadlineItem:last-child { border-bottom: none; }
 .deadlineChipSmall {
-  font-size: 8px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.05em;
   padding: 2px 5px;
@@ -2687,7 +2705,7 @@
 .deadlineChipSoon    { background: #FFF3E0; border-color: #F0AD4E; color: #7A4F00; }
 .deadlineBody { flex: 1; min-width: 0; }
 .deadlineName {
-  font-size: 11px;
+  font-size: var(--text-11);
   font-weight: var(--fw-semibold);
   color: var(--ink);
   line-height: 1.35;
@@ -2695,9 +2713,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.deadlineSub { font-size: 9px; color: var(--muted-ink); }
+.deadlineSub { font-size: var(--text-9); color: var(--muted-ink); }
 .deadlineDate {
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-bold);
   color: var(--muted-ink);
   white-space: nowrap;
@@ -2711,7 +2729,7 @@
   justify-content: space-between;
   gap: var(--sp-2);
 }
-.yieldLabel { font-size: 11px; color: var(--muted-ink); font-weight: var(--fw-medium); }
+.yieldLabel { font-size: var(--text-11); color: var(--muted-ink); font-weight: var(--fw-medium); }
 .yieldValue { font-size: var(--text-13); font-weight: var(--fw-extrabold); color: var(--ink); font-variant-numeric: tabular-nums; }
 .yieldGain { color: var(--green-accent); }
 .yieldTrack {
@@ -2730,7 +2748,7 @@
 }
 .yieldMeta {
   display: block;
-  font-size: 9px;
+  font-size: var(--text-9);
   color: var(--muted-ink);
   font-weight: var(--fw-semibold);
   margin-top: 4px;
@@ -2744,7 +2762,7 @@
   border-top: 1px dashed var(--gray-200);
 }
 .yieldLegend span {
-  font-size: 8px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.03em;
   color: var(--muted-ink);
@@ -2768,12 +2786,12 @@
   border: 1px solid var(--gray-200);
   background: var(--gray-100);
   color: var(--muted-ink);
-  font-size: 9px;
+  font-size: var(--text-9);
   font-weight: var(--fw-extrabold);
 }
 .miniActivityBody { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .miniActivityTitle {
-  font-size: 11px;
+  font-size: var(--text-11);
   color: var(--ink);
   font-weight: var(--fw-medium);
   line-height: 1.35;
@@ -2781,7 +2799,7 @@
 .miniActivityTitle strong { font-weight: var(--fw-bold); }
 
 .missionGateHint {
-  font-size: 10px;
+  font-size: var(--text-10);
   color: var(--muted-ink);
   flex-basis: 100%;
   line-height: 1.4;
@@ -2789,7 +2807,6 @@
 
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 1279px) {
-  .questCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detailGrid { grid-template-columns: minmax(0, 1fr) 300px; }
 }
 @media (max-width: 1099px) {
@@ -2802,7 +2819,6 @@
   }
 }
 @media (max-width: 899px) {
-  .questCards { grid-template-columns: 1fr; }
   .questHeaderTop { flex-direction: column; }
   .questHeaderActions { justify-content: flex-start; }
   .sortWrap { margin-left: 0; }
@@ -2817,4 +2833,363 @@
   .criticalBanner { align-items: flex-start; }
   .questHeaderCard { padding: var(--sp-4); }
   .planList { padding: var(--sp-3); }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   MISSION CAROUSEL
+   ════════════════════════════════════════════════════════════════════════════ */
+.carouselSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.carouselHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.carouselTitle {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--fw-black);
+  line-height: 1.05;
+  letter-spacing: var(--ls-display);
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.carouselControls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.carouselCount {
+  font-size: var(--text-11);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.06em;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+  padding-right: var(--sp-1);
+}
+.carouselBtn {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--fw-black);
+  line-height: 1;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-btn);
+  box-shadow: var(--shadow-hard-sm);
+}
+.carouselBtn:hover:not(:disabled) {
+  background: var(--tag-mind-bg);
+  box-shadow: var(--shadow-hard);
+  transform: translate(-1px, -1px);
+}
+.carouselBtn:active:not(:disabled) {
+  box-shadow: none;
+  transform: translate(1px, 1px);
+}
+.carouselBtn:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   BADGES
+   ════════════════════════════════════════════════════════════════════════════ */
+.badgeStrip {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px dashed var(--gray-200);
+}
+.badgeStripLabel {
+  font-size: var(--text-10);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-ink);
+}
+.badgeStripEmpty {
+  font-size: var(--text-12);
+  color: var(--muted-ink);
+  line-height: 1.45;
+}
+.badgeChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-11);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  padding: 3px 8px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  color: var(--ink);
+  background: var(--gray-100);
+}
+.badge_mind    { background: var(--tag-mind-bg);   color: #0F0069; }
+.badge_muscle  { background: var(--tag-muscle-bg); color: var(--green-deep); }
+.badge_money   { background: var(--tag-money-bg);  color: var(--red-deep); }
+.badge_neutral { background: var(--green-bright);  color: var(--green-deep); }
+
+.badgeList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.badgeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px;
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-sm);
+  background: var(--soft-gray);
+  opacity: 0.62;
+}
+.badgeRowEarned {
+  opacity: 1;
+  background: var(--surface);
+  border-color: var(--ink);
+  box-shadow: var(--shadow-hard-sm);
+}
+.badgeGlyph {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+.badgeCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.badgeCopy strong {
+  font-size: var(--text-11);
+  font-weight: var(--fw-extrabold);
+  color: var(--ink);
+  text-transform: none;
+}
+.badgeCopy span {
+  font-size: var(--text-10);
+  color: var(--muted-ink);
+  line-height: 1.35;
+}
+.badgeEarned {
+  font-size: var(--text-9);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.06em;
+  color: var(--green-deep);
+  background: var(--green-bright);
+  border: 1px solid var(--green);
+  border-radius: 2px;
+  padding: 2px 5px;
+}
+.badgeLocked {
+  font-size: var(--text-9);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.06em;
+  color: var(--muted-ink);
+  padding: 2px 5px;
+}
+.planReward {
+  font-size: var(--text-10);
+  font-weight: var(--fw-extrabold);
+  color: var(--green-accent);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   REWARD CELEBRATION
+   ════════════════════════════════════════════════════════════════════════════ */
+.celebrationOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 880;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  background: rgba(20, 19, 25, 0.62);
+  backdrop-filter: blur(2px);
+  animation: celebrationFade 160ms ease-out;
+}
+@keyframes celebrationFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.celebrationCard {
+  position: relative;
+  width: 100%;
+  max-width: 500px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-8) var(--sp-6) var(--sp-6);
+  text-align: center;
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-hard-lg);
+  animation: celebrationPop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+@keyframes celebrationPop {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.celebrationCard::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8px;
+  background: linear-gradient(90deg, var(--purple), var(--green-bright) 55%, var(--purple-deep));
+}
+.celebrationRays {
+  position: absolute;
+  inset: -40% -20% auto;
+  height: 260px;
+  background:
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(79, 70, 229, 0.09) 0deg 8deg, transparent 8deg 22deg);
+  pointer-events: none;
+}
+.celebrationKicker {
+  position: relative;
+  font-size: var(--text-11);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--green-accent);
+  background: var(--green-bright);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  padding: 3px 10px;
+}
+.celebrationKickerQuest {
+  color: #fff;
+  background: var(--purple-deep);
+}
+.celebrationSigil {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--tag-mind-bg);
+  color: var(--purple-deep);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: var(--fw-black);
+  box-shadow: var(--shadow-hard);
+}
+.celebrationTitle {
+  position: relative;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: var(--fw-black);
+  line-height: 1.05;
+  letter-spacing: var(--ls-display);
+  text-transform: uppercase;
+  color: var(--ink);
+  max-width: 100%;
+}
+.celebrationXp {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 6px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: var(--soft-gray);
+  box-shadow: var(--shadow-hard-sm);
+}
+.celebrationXp span {
+  font-size: var(--text-10);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.08em;
+  color: var(--muted-ink);
+}
+.celebrationXp strong {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: var(--fw-black);
+  color: var(--green-accent);
+  font-variant-numeric: tabular-nums;
+}
+.celebrationBadges {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding-top: var(--sp-2);
+  border-top: 1px dashed var(--gray-200);
+}
+.celebrationBadgesLabel {
+  font-size: var(--text-10);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-ink);
+}
+.celebrationBadgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+.celebrationBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  font-size: var(--text-12);
+  font-weight: var(--fw-extrabold);
+  text-transform: none;
+  box-shadow: var(--shadow-hard-sm);
+}
+.celebrationNote {
+  font-size: var(--text-13);
+  color: var(--muted-ink);
+  line-height: 1.5;
+  max-width: 380px;
+}
+.celebrationCard > button {
+  margin-top: var(--sp-2);
+  min-width: 180px;
+}
+
+@media (max-width: 1279px) {
+  .questCards > * { flex-basis: calc((100% - var(--sp-4)) / 2); }
+}
+@media (max-width: 899px) {
+  .questCards > * { flex-basis: 100%; }
+  .carouselTitle { font-size: 18px; }
+  .celebrationTitle { font-size: 24px; }
 }

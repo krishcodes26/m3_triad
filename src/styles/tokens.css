@@ -17,7 +17,7 @@
 
   /* Ink */
   --ink:           #1C1B1B;   /* all strokes, primary text, borders */
-  --muted-ink:     #464555;   /* secondary text, labels */
+  --muted-ink:     #39374A;   /* secondary text, labels — darkened for legibility */
 
   /* Purple — primary interactive accent */
   --purple:        #4F46E5;   /* nav active fill, progress fill, primary btn */
@@ -62,10 +62,10 @@
   --text-16:   16px;     /* body, card title */
   --text-14:   14px;     /* body, table rows */
   --text-13:   13px;     /* body-sm, filters, nav items */
-  --text-12:   12px;     /* meta, card secondary */
-  --text-11:   11px;     /* chip / tag labels */
-  --text-10:   10px;     /* labels */
-  --text-9:     9px;     /* dense micro telemetry */
+  --text-12:   13px;     /* meta, card secondary */
+  --text-11:   12px;     /* chip / tag labels */
+  --text-10:   11px;     /* labels */
+  --text-9:    10px;     /* dense micro telemetry (minimum legible size) */
 
   /* Semantic aliases (also used by auth screens). */
   --text-h1: 34px;
@@ -75,7 +75,7 @@
   --text-h3-weight: 700;
   --text-body: 13px;
   --text-body-weight: 400;
-  --text-body-sm: 12px;
+  --text-body-sm: 13px;
   --text-body-sm-weight: 400;
   --text-label: 10px;
   --text-label-weight: 700;
