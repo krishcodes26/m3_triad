@@ -4,23 +4,28 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/app/providers';
 import { disableDemoMode } from '@/lib/demo';
+import { useCharacterSummary } from '@/hooks/useCharacter';
 import styles from './AppShell.module.css';
 
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
   { href: '/quests',    label: 'Quests',     icon: QuestsIcon },
+  { href: '/character', label: 'Character',  icon: CharacterIcon },
   { href: '/habits', label: 'Habits', icon: HabitsIcon },
   { href: '/workout', label: 'Workout', icon: WorkoutIcon },
   { href: '/nutrition', label: 'Nutrition', icon: NutritionIcon },
-  { href: '/analytics', label: 'Analytics', icon: AnalyticsIcon },
   { href: '/calendar', label: 'Calendar', icon: CalendarIcon },
   { href: '/notifications', label: 'Notifications', icon: NotificationsIcon },
-  { href: '/profile', label: 'Profile', icon: ProfileIcon },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isDemo } = useAuth();
+  const { isDemo, user } = useAuth();
+  const { summary } = useCharacterSummary(user?.id ?? null);
+  const level = summary?.snapshot.characterLevel;
+  const tierXp = summary?.snapshot.characterTierXp ?? 0;
+  const tierRequired = summary?.snapshot.characterTierRequired ?? 0;
+  const tierProgress = summary?.snapshot.characterTierProgress ?? 0;
 
   function exitDemo() {
     disableDemoMode();
@@ -34,7 +39,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {/* Wordmark */}
         <div className={styles.brand}>
           <span className={styles.wordmark}>M3 TRIAD</span>
-          <span className={styles.levelBadge}>LV 24</span>
+          <span className={styles.levelBadge}>LV {level ?? '—'}</span>
         </div>
 
         {/* Nav links */}
@@ -59,12 +64,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {/* XP / level panel */}
         <div className={styles.xpPanel}>
           <div className={styles.xpHeader}>
-            <span className={styles.xpLabel}>XP PROGRESS</span>
-            <span className={styles.xpValue}>3,420 / 4,096</span>
+            <span className={styles.xpLabel}>{summary ? 'CHARACTER XP' : 'XP PROGRESS'}</span>
+            <span className={styles.xpValue}>
+              {summary ? `${tierXp.toLocaleString('en-GB')} / ${tierRequired.toLocaleString('en-GB')}` : '—'}
+            </span>
           </div>
-          <div className={styles.xpTrack} role="progressbar" aria-valuenow={83} aria-valuemin={0} aria-valuemax={100} aria-label="Level 24 XP progress, 83%">
-            <div className={styles.xpFill} style={{ width: '83%' }} />
+          <div
+            className={styles.xpTrack}
+            role="progressbar"
+            aria-valuenow={tierProgress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={summary
+              ? `Character level ${level} XP progress, ${tierProgress}%`
+              : 'Character XP progress is loading'}
+          >
+            <div className={styles.xpFill} style={{ width: `${tierProgress}%` }} />
           </div>
+          {summary && (
+            <p className={styles.xpFootnote}>{summary.sourceLabel}</p>
+          )}
         </div>
 
         {/* Sync state */}
@@ -134,11 +153,12 @@ function NutritionIcon({ className }: { className?: string }) {
   );
 }
 
-function AnalyticsIcon({ className }: { className?: string }) {
+function CharacterIcon({ className }: { className?: string }) {
   return (
     <svg className={className} width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-      <path d="M2 14l4-4 3 3 4-5 3 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <rect x="1.75" y="1.75" width="14.5" height="14.5" rx="1.25" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="9" cy="5.5" r="2.75" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M3 15.25c0-2.9 2.686-5.25 6-5.25s6 2.35 6 5.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M9 1.5l.8 1.75 1.9.2-1.4 1.3.4 1.9L9 5.75l-1.9-1.9-1.4-1.3 1.9-.2L9 1.5z" fill="currentColor" />
     </svg>
   );
 }
@@ -158,15 +178,6 @@ function NotificationsIcon({ className }: { className?: string }) {
     <svg className={className} width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <path d="M9 2a5.5 5.5 0 015.5 5.5c0 2.5.75 3.5 1.5 4.5H2c.75-1 1.5-2 1.5-4.5A5.5 5.5 0 019 2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
       <path d="M7.25 15a1.75 1.75 0 003.5 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function ProfileIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-      <circle cx="9" cy="6" r="3.25" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M2.5 16c0-3.038 2.91-5.5 6.5-5.5s6.5 2.462 6.5 5.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }

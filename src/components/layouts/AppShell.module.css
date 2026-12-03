@@ -168,6 +168,16 @@
   transition: width 400ms ease;
 }
 
+.xpFootnote {
+  margin-top: 6px;
+  font-size: 9px;
+  color: var(--muted-ink);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Sync row: fill=#EBE7E7, rx=2, border 2px ink, shadow dx=2 dy=2 */
 .syncRow {
   display: flex;

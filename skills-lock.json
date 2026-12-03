@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "typeui-fundamentals": {
+      "commit": "efc5f21dff38692e4eaffc304fed465d7cb531e8",
+      "computedHash": "bc61f22898f1c61de3a2a710433ecd73ff72614607d0b87e30dab23e3f714178",
+      "skillPath": "skills/fundamentals/SKILL.md",
+      "source": "bergside/typeui",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
