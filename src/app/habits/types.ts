@@ -4,15 +4,19 @@
  * Product model:
  *   • Non-negotiable — a daily protocol you refuse to skip.
  *   • Habit          — a recurring protocol on chosen days of the week.
+ *   • Enemy          — a named obstacle/temptation you fight. Each day is
+ *                      logged as resisted (completed) or gave in (skipped).
+ *                      Enemies are tracked but never award XP.
  *
- * Both are stored in the existing `habits` table. `schedule_days` keeps a small
- * JSON envelope so the kind survives a round-trip without a schema change:
- *   { kind: 'non_negotiable' | 'habit', days: ['mon', ...] }
+ * All three are stored in the existing `habits` table. `schedule_days` keeps a
+ * small JSON envelope so the kind survives a round-trip without a schema change:
+ *   { kind: 'non_negotiable' | 'habit' | 'enemy', days: ['mon', ...],
+ *     trigger?: string | null, counter?: string | null }
  * Legacy plain strings ("mon,wed") are still parsed.
  */
 
 export type Vector = 'mind' | 'muscle' | 'money';
-export type HabitKind = 'non_negotiable' | 'habit';
+export type HabitKind = 'non_negotiable' | 'habit' | 'enemy';
 export type HabitFrequency = 'daily' | 'weekly';
 export type HabitStatus = 'active' | 'paused' | 'archived';
 export type CompletionRule = 'binary' | 'count' | 'duration';
@@ -32,6 +36,10 @@ export interface Habit {
   target_unit: string | null;
   completion_rule: CompletionRule;
   status: HabitStatus;
+  /** Enemy-only: what triggers it. Null for protocols. */
+  enemy_trigger?: string | null;
+  /** Enemy-only: the counter-strategy used to beat it. Null for protocols. */
+  enemy_counter?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -64,6 +72,8 @@ export const VECTOR_LABELS: Record<Vector, string> = {
 
 /** XP yield for a completed protocol. Non-negotiables carry a small premium. */
 export function habitXp(habit: Pick<Habit, 'kind'>): number {
+  // Enemies are tracked, not rewarded: resisting one never credits vector XP.
+  if (habit.kind === 'enemy') return 0;
   return habit.kind === 'non_negotiable' ? 25 : 20;
 }
 
@@ -112,13 +122,13 @@ export function formatDateShort(key: string): string {
 
 export function isDue(habit: Habit, key: string): boolean {
   if (habit.status !== 'active') return false;
-  if (habit.kind === 'non_negotiable') return true;
+  if (habit.kind === 'non_negotiable' || habit.kind === 'enemy') return true;
   if (habit.frequency === 'daily' || habit.schedule_days.length === 0) return true;
   return habit.schedule_days.includes(weekdayKey(key));
 }
 
 export function scheduleLabel(habit: Habit): string {
-  if (habit.kind === 'non_negotiable') return 'Every day';
+  if (habit.kind === 'non_negotiable' || habit.kind === 'enemy') return 'Every day';
   if (habit.frequency === 'daily' || habit.schedule_days.length === 7) return 'Every day';
   if (habit.schedule_days.length === 0) return 'Every day';
   const days = DAY_KEYS.filter(d => habit.schedule_days.includes(d));
@@ -290,30 +300,48 @@ export function consistencyGrid(habit: Habit, map: CheckInMap, today = todayKey(
 
 /* ── Encoding schedule_days for the existing habits table ────────────────── */
 
-export function encodeSchedule(kind: HabitKind, days: DayKey[]): string {
-  const normalized = kind === 'non_negotiable' ? [...DAY_KEYS] : days;
-  return JSON.stringify({ kind, days: normalized });
+export function encodeSchedule(
+  kind: HabitKind,
+  days: readonly string[],
+  extra?: { trigger?: string | null; counter?: string | null },
+): string {
+  const normalized = kind === 'non_negotiable' || kind === 'enemy' ? [...DAY_KEYS] : days;
+  const payload: Record<string, unknown> = { kind, days: normalized };
+  if (kind === 'enemy') {
+    payload.trigger = extra?.trigger?.trim() || null;
+    payload.counter = extra?.counter?.trim() || null;
+  }
+  return JSON.stringify(payload);
 }
 
-export function decodeSchedule(raw: string | null, frequency?: string | null): { kind: HabitKind; days: string[] } {
+export function decodeSchedule(
+  raw: string | null,
+  frequency?: string | null,
+): { kind: HabitKind; days: string[]; trigger: string | null; counter: string | null } {
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && Array.isArray(parsed.days)) {
         const days = parsed.days.filter((d: unknown) => typeof d === 'string') as string[];
-        const kind: HabitKind = parsed.kind === 'habit' ? 'habit' : 'non_negotiable';
-        return { kind, days };
+        const kind: HabitKind = parsed.kind === 'habit'
+          ? 'habit'
+          : parsed.kind === 'enemy'
+            ? 'enemy'
+            : 'non_negotiable';
+        const trigger = typeof parsed.trigger === 'string' && parsed.trigger ? parsed.trigger : null;
+        const counter = typeof parsed.counter === 'string' && parsed.counter ? parsed.counter : null;
+        return { kind, days, trigger, counter };
       }
     } catch {
       // Legacy comma-separated value.
       const days = raw.split(',').map(d => d.trim()).filter(Boolean);
-      return { kind: frequency === 'daily' ? 'non_negotiable' : 'habit', days };
+      return { kind: frequency === 'daily' ? 'non_negotiable' : 'habit', days, trigger: null, counter: null };
     }
   }
-  return { kind: frequency === 'daily' ? 'non_negotiable' : 'habit', days: [] };
+  return { kind: frequency === 'daily' ? 'non_negotiable' : 'habit', days: [], trigger: null, counter: null };
 }
 
 export function frequencyFor(kind: HabitKind, days: string[]): HabitFrequency {
-  if (kind === 'non_negotiable') return 'daily';
+  if (kind === 'non_negotiable' || kind === 'enemy') return 'daily';
   return days.length === 0 || days.length === 7 ? 'daily' : 'weekly';
 }

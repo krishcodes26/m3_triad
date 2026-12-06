@@ -26,7 +26,7 @@ import {
   addDaysKey, buildChronology, buildModel, compactNumber, composeReflection, dateKey, dayStats,
   daysBetween, endOfWeek, formatClockTime, formatDateFull, formatDateShort, formatDayMonth,
   formatNumber, formatTimeRange, gradeFor, hitRate, isFutureKey, rangeStats,
-  recordChecksum, reflectionParts, reflectionTimestamp, startOfWeek, streakLabel,
+  reflectionParts, reflectionTimestamp, startOfWeek, streakLabel,
   todayKey, vectorForCategory, visualStatus,
   type BlockCategory, type BlockOccurrence, type CalendarBlock, type CalendarData,
   type LinkOption, type PlannerFilter,
@@ -37,7 +37,7 @@ import ReportModal from './components/ReportModal';
 import Heatmap from './components/Heatmap';
 import Planner from './components/Planner';
 import {
-  IconAlert, IconBolt, IconCalendar, IconCheckCircle, IconChevron, IconClock, IconCopy,
+  IconAlert, IconBolt, IconCalendar, IconCheckCircle, IconChevron, IconClock,
   IconDownload, IconDumbbell, IconExternal, IconFlame, IconInfo, IconList, IconLock,
   IconReport, IconShield, IconTarget,
 } from './components/Icons';
@@ -345,17 +345,6 @@ export default function CalendarPage() {
 
   const ledger = stats?.ledger ?? [];
   const ledgerNet = ledger.reduce((sum, entry) => sum + entry.amount, 0);
-
-  const checksum = useMemo(() => {
-    if (!stats) return '—';
-    const ids: string[] = [];
-    for (const block of stats.blocks) ids.push(block.key);
-    for (const entry of stats.ledger) ids.push(entry.id);
-    for (const ref of stats.tasksCompleted) ids.push(`task:${ref.task.id}`);
-    for (const item of stats.sessions) ids.push(`workout:${item.id}`);
-    if (stats.reflection) ids.push(`reflection:${stats.reflection.id}`);
-    return recordChecksum(ids);
-  }, [stats]);
 
   const filteredTasks = (stats?.tasks ?? []).filter(ref =>
     vectorFilter === 'all' || ref.quest.vector === vectorFilter,
@@ -702,15 +691,6 @@ export default function CalendarPage() {
     const { content, filename } = buildIcs(weekModel, `m3-triad-${from}-week.ics`);
     downloadText(filename, content, 'text/calendar;charset=utf-8');
     showToast('success', 'Week exported as an .ics file.');
-  }
-
-  async function copyChecksum() {
-    try {
-      await navigator.clipboard.writeText(`#${checksum}`);
-      showToast('success', 'Record checksum copied.');
-    } catch {
-      showToast('error', 'Could not copy the checksum.');
-    }
   }
 
   async function explainMetrics() {
@@ -1064,6 +1044,10 @@ export default function CalendarPage() {
           </article>
         </section>
 
+        {/* ── Content grid: matrix + planner + day panels, with the rail beside ── */}
+        <div className={styles.contentGrid}>
+          <div className={styles.mainCol}>
+
         {/* ── Annual matrix ────────────────────────────────────────────────── */}
         <section className={`${styles.panel} ${styles.matrix}`} aria-labelledby="matrix-heading">
           <header className={styles.panelHeader}>
@@ -1131,10 +1115,9 @@ export default function CalendarPage() {
           />
         )}
 
-        {/* ── Lower grid ───────────────────────────────────────────────────── */}
+        {/* ── Day panels ───────────────────────────────────────────────────── */}
         {stats && model && (
-          <div className={styles.lowerGrid}>
-            <div className={styles.mainCol}>
+          <>
 
               {/* Day record */}
               <section className={`${styles.panel} ${styles.dayRecord}`} aria-labelledby="day-record-heading">
@@ -1560,10 +1543,12 @@ export default function CalendarPage() {
                   )}
                 </div>
               </section>
-            </div>
+          </>
+        )}
+          </div>
 
-            {/* ── Rail ──────────────────────────────────────────────────────── */}
-            <aside className={styles.rail} aria-label="Day chronology, XP ledger and record integrity">
+          {stats && model && (
+            <aside className={styles.rail} aria-label="Day chronology and XP ledger">
 
               <section className={styles.railCard} aria-labelledby="chronology-heading">
                 <header className={styles.railHeader}>
@@ -1641,41 +1626,6 @@ export default function CalendarPage() {
                 </footer>
               </section>
 
-              <section className={styles.railCard} aria-labelledby="integrity-heading">
-                <header className={styles.railHeader}>
-                  <div className={styles.panelTitleWrap}>
-                    <span className={`${styles.railIcon} ${styles.railIconGreen}`}><IconShield /></span>
-                    <h2 id="integrity-heading" className={styles.railTitle}>Record integrity</h2>
-                  </div>
-                </header>
-                <div className={styles.integrityBody}>
-                  <p>
-                    Days without entries are marked as <strong>Unlogged</strong>. Records are dated and append-only;
-                    this checksum covers the records shown for the selected day.
-                  </p>
-                  <div className={styles.integrityRow}>
-                    <span className={styles.fieldLabel}>Day</span>
-                    <span className={styles.integrityValue}>{stats.activityCount > 0 ? `${stats.activityCount} records` : 'Unlogged'}</span>
-                  </div>
-                  <div className={styles.integrityRow}>
-                    <span className={styles.fieldLabel}>Sync hash</span>
-                    <span className={`${styles.integrityValue} ${styles.mono}`}>#{checksum}</span>
-                    <button type="button" className={styles.hashCopy} onClick={() => void copyChecksum()} aria-label="Copy record checksum">
-                      <IconCopy />
-                    </button>
-                  </div>
-                  <div className={styles.integrityRow}>
-                    <span className={styles.fieldLabel}>Storage</span>
-                    <span className={styles.integrityValue}>
-                      {data.storage === 'demo' ? 'Demo · this browser' : data.storage === 'local' ? 'Cloud + device overlay' : 'Supabase · synced'}
-                    </span>
-                  </div>
-                  <p className={styles.integrityNote}>
-                    A checksum is not a signature. It only shows that the visible records changed.
-                  </p>
-                </div>
-              </section>
-
               <section className={styles.railCard} aria-labelledby="sources-heading">
                 <header className={styles.railHeader}>
                   <div className={styles.panelTitleWrap}>
@@ -1716,8 +1666,8 @@ export default function CalendarPage() {
                 </div>
               </section>
             </aside>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {toast && (

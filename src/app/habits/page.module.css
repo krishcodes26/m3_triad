@@ -579,6 +579,7 @@
   transform: rotate(45deg);
 }
 .groupMarkHabit { background: var(--purple); }
+.groupMarkEnemy { background: var(--red); }
 .groupMeta {
   font-size: var(--text-9);
   letter-spacing: 0.04em;
@@ -616,6 +617,11 @@
   border-color: var(--green-accent);
   box-shadow: 1px 1px 0 var(--green-accent);
 }
+.rowGave {
+  background: var(--red-soft);
+  border-color: var(--red);
+  box-shadow: 1px 1px 0 var(--red);
+}
 
 .rowAccent {
   width: 4px;
@@ -650,6 +656,12 @@
   border-color: var(--green-deep);
 }
 .checkBtnDone:hover:not(:disabled) { background: var(--green-accent); }
+.checkBtnGave {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red-deep);
+}
+.checkBtnGave:hover:not(:disabled) { background: var(--red-deep); }
 .checkBtn:disabled { opacity: 0.5; cursor: wait; }
 
 .rowBody {
@@ -753,6 +765,11 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+.kindTagEnemy {
+  background: var(--red-soft);
+  border-color: var(--red);
+  color: var(--red-deep);
+}
 .timeTag {
   display: inline-flex;
   align-items: center;
@@ -776,6 +793,20 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.gaveTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid var(--red);
+  border-radius: 2px;
+  background: var(--red-soft);
+  color: var(--red-deep);
+  font-size: var(--text-9);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 .pausedTag {
   padding: 2px 5px;
   border: 1px solid #F0AD4E;
@@ -793,6 +824,30 @@
   line-height: 1.45;
   color: var(--muted-ink);
   max-width: 560px;
+}
+
+.enemyRowIntel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 6px 8px;
+  border: 1px solid var(--red);
+  border-left-width: 3px;
+  border-radius: 2px;
+  background: var(--red-soft);
+}
+.enemyRowIntel span {
+  font-size: var(--text-9);
+  line-height: 1.4;
+  color: var(--red-deep);
+}
+.enemyRowIntel em {
+  margin-right: 4px;
+  font-style: normal;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
 }
 
 .progressBlock { margin-top: 1px; }
@@ -894,6 +949,12 @@
   color: var(--ink);
 }
 .rowActionUndo:hover:not(:disabled) { background: var(--soft-gray); }
+.rowActionGave {
+  background: var(--surface);
+  color: var(--red-deep);
+  border-color: var(--red);
+}
+.rowActionGave:hover:not(:disabled) { background: var(--red-soft); }
 
 .rowSelectBtn {
   display: inline-flex;
@@ -1104,6 +1165,32 @@
   color: var(--muted-ink);
 }
 .telemetryMeta span { display: inline-flex; align-items: center; gap: 3px; }
+
+.enemyIntel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 8px 9px;
+  border: 1px solid var(--red);
+  border-left-width: 3px;
+  border-radius: 2px;
+  background: var(--red-soft);
+}
+.enemyIntel p {
+  display: flex;
+  gap: 6px;
+  font-size: var(--text-9);
+  line-height: 1.45;
+  color: var(--red-deep);
+}
+.enemyIntel p span {
+  flex-shrink: 0;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
 
 .telemetryStats {
   display: grid;
@@ -1433,6 +1520,12 @@
   background: var(--tag-mind-bg);
   border-color: var(--purple-deep);
   box-shadow: 2px 2px 0 var(--purple-deep);
+}
+.kindOptionEnemy .kindIcon { color: var(--red); }
+.kindOptionEnemy.kindOptionActive {
+  background: var(--red-soft);
+  border-color: var(--red);
+  box-shadow: 2px 2px 0 var(--red);
 }
 .kindIcon {
   display: inline-flex;

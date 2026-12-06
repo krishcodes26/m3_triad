@@ -1423,7 +1423,7 @@
 
 /* ── Lower layout ───────────────────────────────────────────────────────── */
 
-.lowerGrid {
+.contentGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 272px;
   gap: var(--sp-6);
@@ -2555,12 +2555,12 @@
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 
 @media (max-width: 1279px) {
-  .lowerGrid { grid-template-columns: minmax(0, 1fr) 260px; gap: var(--sp-5); }
+  .contentGrid { grid-template-columns: minmax(0, 1fr) 260px; gap: var(--sp-5); }
 }
 
 @media (max-width: 1199px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lowerGrid { grid-template-columns: minmax(0, 1fr); }
+  .contentGrid { grid-template-columns: minmax(0, 1fr); }
   .rail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
   .skeletonGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

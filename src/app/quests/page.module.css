@@ -855,11 +855,11 @@
   padding: 0 5px;
 }
 
-/* Task checkbox */
+/* Task checkbox — squared to match the design system's technical controls */
 .taskCheck {
   width: 24px;
   height: 24px;
-  border-radius: 50%;
+  border-radius: 2px;
   border: 2px solid var(--ink);
   background: var(--surface);
   display: flex;

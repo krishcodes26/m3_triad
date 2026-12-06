@@ -212,7 +212,7 @@ function adherenceFor(
   today: string,
 ): ProtocolAdherence {
   const relevant = habits.filter(habit =>
-    habit.status === 'active' && (vector === 'all' || habit.vector === vector),
+    habit.status === 'active' && habit.kind !== 'enemy' && (vector === 'all' || habit.vector === vector),
   );
   const checkInsByKey = new Map(checkIns.map(checkIn => [
     checkInKey(checkIn.habit_id, checkIn.scheduled_date),
@@ -317,7 +317,9 @@ function qualifyingDates(entries: LedgerEntry[]): Set<string> {
 }
 
 function habitQualifyingDates(habits: Habit[], checkIns: HabitCheckIn[]): Set<string> {
-  const vectorByHabit = new Map(habits.map(habit => [habit.id, habit.vector]));
+  const vectorByHabit = new Map(
+    habits.filter(habit => habit.kind !== 'enemy').map(habit => [habit.id, habit.vector]),
+  );
   const byDate = new Map<string, Set<Vector>>();
   for (const checkIn of checkIns) {
     if (checkIn.status !== 'completed') continue;

@@ -23,6 +23,9 @@ export interface HabitInput {
   rule: CompletionRule;
   target_value: number | null;
   target_unit: string | null;
+  /** Enemy-only fields. */
+  enemy_trigger?: string | null;
+  enemy_counter?: string | null;
 }
 
 export interface HabitsSnapshot {
@@ -225,6 +228,36 @@ const SEED: SeedHabit[] = [
     target_unit: 'min',
     misses: [4, 12],
   },
+  {
+    id: 'enemy-doomscroll',
+    name: 'Doomscroll Hydra',
+    description: 'Endless feed after lights out.',
+    vector: 'mind',
+    kind: 'enemy',
+    days: [],
+    time: '22:00',
+    rule: 'binary',
+    target_value: null,
+    target_unit: null,
+    misses: [1, 3, 6, 9],
+    enemy_trigger: 'Phone on the bedside table after 22:00.',
+    enemy_counter: 'Kindle only; phone charges in the kitchen.',
+  },
+  {
+    id: 'enemy-sugar-run',
+    name: 'Sugar Gremlin',
+    description: 'Impulse snacking between meals.',
+    vector: 'muscle',
+    kind: 'enemy',
+    days: [],
+    time: '15:00',
+    rule: 'binary',
+    target_value: null,
+    target_unit: null,
+    misses: [2, 5, 14],
+    enemy_trigger: 'Afternoon energy dip and office snacks.',
+    enemy_counter: 'Protein + water first; walk before reaching for sugar.',
+  },
 ];
 
 function seed(): DemoDb {
@@ -233,7 +266,7 @@ function seed(): DemoDb {
   const checkIns: HabitCheckIn[] = [];
 
   for (const s of SEED) {
-    const days = s.kind === 'non_negotiable' ? [...DAY_KEYS] : s.days;
+    const days = s.kind === 'non_negotiable' || s.kind === 'enemy' ? [...DAY_KEYS] : s.days;
     const habit: Habit = {
       id: s.id,
       user_id: '00000000-0000-4000-8000-000000000001',
@@ -248,7 +281,10 @@ function seed(): DemoDb {
       target_unit: s.target_unit,
       completion_rule: s.rule,
       status: 'active',
-      created_at: stamp(60),
+      enemy_trigger: s.enemy_trigger ?? null,
+      enemy_counter: s.enemy_counter ?? null,
+      // Enemies only keep the 45 days of history seeded below, so date them to match.
+      created_at: stamp(s.kind === 'enemy' ? 45 : 60),
       updated_at: stamp(0),
     };
     habits.push(habit);
@@ -295,7 +331,7 @@ export async function getHabits(userId: string): Promise<HabitsSnapshot> {
 
 export async function createHabit(userId: string, input: HabitInput): Promise<Habit | null> {
   const db = load();
-  const days = input.kind === 'non_negotiable' ? [...DAY_KEYS] : input.days;
+  const days = input.kind === 'non_negotiable' || input.kind === 'enemy' ? [...DAY_KEYS] : input.days;
   const habit: Habit = {
     id: newId(),
     user_id: userId,
@@ -310,6 +346,8 @@ export async function createHabit(userId: string, input: HabitInput): Promise<Ha
     target_unit: input.rule === 'binary' ? null : input.target_unit,
     completion_rule: input.rule,
     status: 'active',
+    enemy_trigger: input.enemy_trigger?.trim() || null,
+    enemy_counter: input.enemy_counter?.trim() || null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -322,7 +360,7 @@ export async function updateHabit(habitId: string, input: HabitInput): Promise<H
   const db = load();
   const idx = db.habits.findIndex(h => h.id === habitId);
   if (idx === -1) return null;
-  const days = input.kind === 'non_negotiable' ? [...DAY_KEYS] : input.days;
+  const days = input.kind === 'non_negotiable' || input.kind === 'enemy' ? [...DAY_KEYS] : input.days;
   const habit: Habit = {
     ...db.habits[idx],
     name: input.name.trim(),
@@ -335,6 +373,8 @@ export async function updateHabit(habitId: string, input: HabitInput): Promise<H
     target_value: input.rule === 'binary' ? null : input.target_value,
     target_unit: input.rule === 'binary' ? null : input.target_unit,
     completion_rule: input.rule,
+    enemy_trigger: input.enemy_trigger?.trim() || null,
+    enemy_counter: input.enemy_counter?.trim() || null,
     updated_at: new Date().toISOString(),
   };
   db.habits[idx] = habit;

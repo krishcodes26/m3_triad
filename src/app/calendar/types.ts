@@ -525,8 +525,10 @@ export function buildLedger(data: CalendarData): LedgerEntry[] {
   for (const checkIn of data.checkIns) {
     if (checkIn.status !== 'completed') continue;
     const habit = habitById.get(checkIn.habit_id);
-    if (!habit) continue;
+    // Enemies are tracked, not rewarded: resisting one never credits XP.
+    if (!habit || habit.kind === 'enemy') continue;
     const amount = habitXp(habit);
+    if (amount <= 0) continue;
     entries.push({
       id: `habit:${checkIn.habit_id}:${checkIn.scheduled_date}`,
       date: checkIn.scheduled_date,
@@ -641,7 +643,9 @@ export function buildModel(data: CalendarData, from: string, to: string): Calend
   for (const checkIn of data.checkIns) {
     if (checkIn.status !== 'completed') continue;
     const habit = data.habits.find(h => h.id === checkIn.habit_id);
-    bump(checkIn.scheduled_date.slice(0, 10), habit?.vector ?? null);
+    // Enemies are tracked on the Dashboard, not counted as vector activity.
+    if (!habit || habit.kind === 'enemy') continue;
+    bump(checkIn.scheduled_date.slice(0, 10), habit.vector);
   }
   for (const entry of ledger) {
     if (entry.source_type === 'task' || entry.source_type === 'workout') {
@@ -709,7 +713,8 @@ export function habitCreatedOnOrBefore(habit: Habit, key: string): boolean {
 export function dayStats(model: CalendarModel, key: string): DayStats {
   const blocks = [...(model.blocksByDate.get(key) ?? [])];
   const dueHabits = model.data.habits.filter(habit =>
-    habit.status === 'active' && habitCreatedOnOrBefore(habit, key) && isDue(habit, key),
+    habit.status === 'active' && habit.kind !== 'enemy'
+    && habitCreatedOnOrBefore(habit, key) && isDue(habit, key),
   );
   const habitHits = dueHabits.filter(habit => isComplete(checkInFor(habit.id, key, model.checkInMap)));
 

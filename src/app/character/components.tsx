@@ -476,12 +476,14 @@ export function VectorCard({
    ════════════════════════════════════════════════════════════════════════ */
 
 export function VectorDetailModal({
-  vectors, trend, rangeLabel, initialVector, onClose,
+  vectors, trend, rangeLabel, initialVector, onlyVector, onClose,
 }: {
   vectors: VectorTelemetry[];
   trend: TrendBucket[];
   rangeLabel: string;
   initialVector?: Vector | null;
+  /** When set, the modal is scoped to this single vector's stats only. */
+  onlyVector?: Vector | null;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -506,9 +508,13 @@ export function VectorDetailModal({
     };
   }, [onClose]);
 
+  const scopedVector = onlyVector
+    ? vectors.find(vector => vector.vector === onlyVector) ?? null
+    : null;
+  const scope = scopedVector ? [scopedVector] : vectors;
   const ordered = initialVector
-    ? [...vectors].sort((a, b) => (a.vector === initialVector ? -1 : b.vector === initialVector ? 1 : 0))
-    : vectors;
+    ? [...scope].sort((a, b) => (a.vector === initialVector ? -1 : b.vector === initialVector ? 1 : 0))
+    : scope;
 
   return (
     <div
@@ -522,14 +528,28 @@ export function VectorDetailModal({
 
         <header className={styles.detailHeader}>
           <div className={styles.detailHeaderIcons} aria-hidden="true">
-            <span className={styles.detailHeaderIconMind}><VectorIcon vector="mind" /></span>
-            <span className={styles.detailHeaderIconMuscle}><VectorIcon vector="muscle" /></span>
-            <span className={styles.detailHeaderIconMoney}><VectorIcon vector="money" /></span>
+            {scopedVector ? (
+              <span className={styles[`detailHeaderIcon${scopedVector.vector[0].toUpperCase()}${scopedVector.vector.slice(1)}`]}>
+                <VectorIcon vector={scopedVector.vector} />
+              </span>
+            ) : (
+              <>
+                <span className={styles.detailHeaderIconMind}><VectorIcon vector="mind" /></span>
+                <span className={styles.detailHeaderIconMuscle}><VectorIcon vector="muscle" /></span>
+                <span className={styles.detailHeaderIconMoney}><VectorIcon vector="money" /></span>
+              </>
+            )}
           </div>
           <div className={styles.detailHeaderText}>
             <span className={styles.detailEyebrow}>Detailed analysis · {rangeLabel}</span>
-            <h2 id="vector-detail-title">Tri-vector telemetry</h2>
-            <p>Mind, Muscle and Money read as one system. Read-only — this view never awards XP.</p>
+            <h2 id="vector-detail-title">
+              {scopedVector ? `${scopedVector.label} vector telemetry` : 'Tri-vector telemetry'}
+            </h2>
+            <p>
+              {scopedVector
+                ? `Every recorded stat for the ${scopedVector.label} vector. Read-only — this view never awards XP.`
+                : 'Mind, Muscle and Money read as one system. Read-only — this view never awards XP.'}
+            </p>
           </div>
           <button
             ref={closeRef}

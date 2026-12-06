@@ -70,7 +70,7 @@ function newLocalId(): string {
 }
 
 function buildHabit(userId: string, input: HabitInput): Habit {
-  const days = input.kind === 'non_negotiable' ? [...DAY_KEYS] : input.days;
+  const days = input.kind === 'non_negotiable' || input.kind === 'enemy' ? [...DAY_KEYS] : input.days;
   const now = new Date().toISOString();
   return {
     id: newLocalId(),
@@ -86,6 +86,8 @@ function buildHabit(userId: string, input: HabitInput): Habit {
     target_unit: input.rule === 'binary' ? null : input.target_unit,
     completion_rule: input.rule,
     status: 'active',
+    enemy_trigger: input.enemy_trigger?.trim() || null,
+    enemy_counter: input.enemy_counter?.trim() || null,
     created_at: now,
     updated_at: now,
   };
@@ -107,7 +109,7 @@ export function updateLocalHabit(userId: string, habitId: string, input: HabitIn
   const db = load(userId);
   const idx = db.habits.findIndex(h => h.id === habitId);
   if (idx === -1) return null;
-  const days = input.kind === 'non_negotiable' ? [...DAY_KEYS] : input.days;
+  const days = input.kind === 'non_negotiable' || input.kind === 'enemy' ? [...DAY_KEYS] : input.days;
   const habit: Habit = {
     ...db.habits[idx],
     name: input.name.trim(),
@@ -120,6 +122,8 @@ export function updateLocalHabit(userId: string, habitId: string, input: HabitIn
     target_value: input.rule === 'binary' ? null : input.target_value,
     target_unit: input.rule === 'binary' ? null : input.target_unit,
     completion_rule: input.rule,
+    enemy_trigger: input.enemy_trigger?.trim() || null,
+    enemy_counter: input.enemy_counter?.trim() || null,
     updated_at: new Date().toISOString(),
   };
   db.habits[idx] = habit;

@@ -27,53 +27,6 @@ import styles from './page.module.css';
 
 const VECTORS: Vector[] = ['mind', 'muscle', 'money'];
 
-const TEMPLATES: HabitInput[] = [
-  {
-    name: '2-Hour Deep Work Sprint',
-    description: 'One uninterrupted block. Phone in another room. No ambient input.',
-    vector: 'mind',
-    kind: 'habit',
-    days: ['mon', 'tue', 'wed', 'thu', 'fri'],
-    time: '09:00',
-    rule: 'duration',
-    target_value: 120,
-    target_unit: 'min',
-  },
-  {
-    name: 'Hydration Benchmark',
-    description: 'Baseline water target for the day. Log bottles as they are finished.',
-    vector: 'muscle',
-    kind: 'non_negotiable',
-    days: [...DAY_KEYS],
-    time: '14:00',
-    rule: 'count',
-    target_value: 3000,
-    target_unit: 'ml',
-  },
-  {
-    name: 'Daily Revenue Action',
-    description: 'One action that compounds: outreach, publishing, or shipping.',
-    vector: 'money',
-    kind: 'non_negotiable',
-    days: [...DAY_KEYS],
-    time: '09:30',
-    rule: 'binary',
-    target_value: null,
-    target_unit: null,
-  },
-  {
-    name: 'Workout Adherence',
-    description: 'Complete the planned training block and log every working set.',
-    vector: 'muscle',
-    kind: 'habit',
-    days: ['mon', 'wed', 'fri'],
-    time: '06:30',
-    rule: 'binary',
-    target_value: null,
-    target_unit: null,
-  },
-];
-
 interface FormState {
   kind: HabitKind;
   name: string;
@@ -84,6 +37,8 @@ interface FormState {
   rule: CompletionRule;
   target: string;
   unit: string;
+  trigger: string;
+  counter: string;
 }
 
 function blankForm(): FormState {
@@ -97,6 +52,8 @@ function blankForm(): FormState {
     rule: 'binary',
     target: '',
     unit: '',
+    trigger: '',
+    counter: '',
   };
 }
 
@@ -111,20 +68,8 @@ function formFromHabit(habit: Habit): FormState {
     rule: habit.completion_rule,
     target: habit.target_value != null ? String(habit.target_value) : '',
     unit: habit.target_unit ?? '',
-  };
-}
-
-function formFromTemplate(template: HabitInput): FormState {
-  return {
-    kind: template.kind,
-    name: template.name,
-    description: template.description ?? '',
-    vector: template.vector,
-    days: template.days,
-    time: template.time ?? '',
-    rule: template.rule,
-    target: template.target_value != null ? String(template.target_value) : '',
-    unit: template.target_unit ?? '',
+    trigger: habit.enemy_trigger ?? '',
+    counter: habit.enemy_counter ?? '',
   };
 }
 
@@ -152,14 +97,6 @@ function gradeFor(pct: number | null): string {
 
 function compactCode(id: string): string {
   return `#HAB-${id.replace(/[^a-z0-9]/gi, '').slice(-3).toUpperCase()}`;
-}
-
-function templateSchedule(template: HabitInput): string {
-  if (template.kind === 'non_negotiable' || template.days.length === 7) return 'Daily';
-  if (template.days.length === 5 && !template.days.includes('sat') && !template.days.includes('sun')) {
-    return 'Weekdays';
-  }
-  return DAY_KEYS.filter(day => template.days.includes(day)).map(day => DAY_LABELS[day]).join(' · ');
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -191,7 +128,6 @@ export default function HabitsPage() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const templatesRef = useRef<HTMLElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const today = todayKey();
 
@@ -268,9 +204,9 @@ export default function HabitsPage() {
     };
   }, [modalOpen]);
 
-  function openCreate(template?: HabitInput) {
+  function openCreate(kind: HabitKind = 'non_negotiable') {
     setEditing(null);
-    setForm(template ? formFromTemplate(template) : blankForm());
+    setForm({ ...blankForm(), kind });
     setFormError('');
     setModalOpen(true);
   }
@@ -286,7 +222,8 @@ export default function HabitsPage() {
 
   const map = useMemo(() => checkInMap(checkIns), [checkIns]);
 
-  const activeHabits = useMemo(() => habits.filter(h => h.status === 'active'), [habits]);
+  // Enemies are tracked separately from protocol cadence, streaks and adherence.
+  const activeHabits = useMemo(() => habits.filter(h => h.status === 'active' && h.kind !== 'enemy'), [habits]);
 
   const duePool = useMemo(() => {
     return habits.filter(habit => {
@@ -317,6 +254,7 @@ export default function HabitsPage() {
 
   const nonNegotiables = visibleHabits.filter(h => h.kind === 'non_negotiable');
   const recurringHabits = visibleHabits.filter(h => h.kind === 'habit');
+  const enemies = visibleHabits.filter(h => h.kind === 'enemy');
 
   /* ── KPI calculations ────────────────────────────────────────────────── */
 
@@ -432,8 +370,29 @@ export default function HabitsPage() {
     setSelectedId(habit.id);
     if (!done) {
       burstConfetti('small');
-      setToast({ type: 'success', message: `${habit.name} checked in · +${habitXp(habit)} XP preview` });
+      setToast({
+        type: 'success',
+        message: habit.kind === 'enemy'
+          ? `${habit.name} resisted today. Streak holds.`
+          : `${habit.name} checked in · +${habitXp(habit)} XP preview`,
+      });
     }
+  }
+
+  async function logRelapse(habit: Habit) {
+    if (!session?.user.id) return;
+    const key = `${habit.id}|${selectedDate}`;
+    const existing = map.get(key) ?? null;
+    setBusy(key);
+    const saved = await saveCheckIn(session.user.id, habit.id, selectedDate, 'skipped', 0, existing?.note ?? null);
+    setBusy(null);
+    if (!saved) {
+      setToast({ type: 'error', message: 'Could not log that. Try again.' });
+      return;
+    }
+    setCheckIns(prev => upsertCheckIn(prev, saved));
+    setSelectedId(habit.id);
+    setToast({ type: 'success', message: `${habit.name}: logged honestly. No XP is lost.` });
   }
 
   async function adjustProgress(habit: Habit, delta: number) {
@@ -503,7 +462,7 @@ export default function HabitsPage() {
 
     const name = form.name.trim();
     if (name.length < 2) {
-      setFormError('Give the protocol a name (at least 2 characters).');
+      setFormError(form.kind === 'enemy' ? 'Give the enemy a name (at least 2 characters).' : 'Give the protocol a name (at least 2 characters).');
       return;
     }
     if (form.kind === 'habit' && form.days.length === 0) {
@@ -511,8 +470,11 @@ export default function HabitsPage() {
       return;
     }
 
+    const isEnemy = form.kind === 'enemy';
+    const rule: CompletionRule = isEnemy ? 'binary' : form.rule;
+
     let target: number | null = null;
-    if (form.rule !== 'binary') {
+    if (rule !== 'binary') {
       const parsed = Number(form.target);
       if (!Number.isFinite(parsed) || parsed <= 0) {
         setFormError('Enter a target greater than zero, or switch to a binary completion rule.');
@@ -526,11 +488,13 @@ export default function HabitsPage() {
       description: form.description.trim() || null,
       vector: form.vector,
       kind: form.kind,
-      days: form.kind === 'non_negotiable' ? [...DAY_KEYS] : form.days,
+      days: form.kind === 'habit' ? form.days : [...DAY_KEYS],
       time: form.time || null,
-      rule: form.rule,
-      target_value: form.rule === 'binary' ? null : target,
-      target_unit: form.rule === 'binary' ? null : (form.unit.trim() || (form.rule === 'duration' ? 'min' : null)),
+      rule,
+      target_value: rule === 'binary' ? null : target,
+      target_unit: rule === 'binary' ? null : (form.unit.trim() || (rule === 'duration' ? 'min' : null)),
+      enemy_trigger: isEnemy ? (form.trigger.trim() || null) : null,
+      enemy_counter: isEnemy ? (form.counter.trim() || null) : null,
     };
 
     setSaving(true);
@@ -577,6 +541,7 @@ export default function HabitsPage() {
   if (!session) return null;
 
   const isToday = selectedDate === today;
+  const selectedIsEnemy = selectedHabit?.kind === 'enemy';
   const localCount = habits.filter(h => isLocalHabitId(h.id)).length;
   const filterCount = (vector: 'all' | Vector) =>
     habits.filter(h => h.status === statusFilter
@@ -600,12 +565,8 @@ export default function HabitsPage() {
             </p>
           </div>
           <div className={styles.headerActions}>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => templatesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            >
-              <IconGrid /> Browse templates
+            <button type="button" className="btn-secondary" onClick={() => openCreate('enemy')}>
+              <IconSkull /> Create enemy
             </button>
             <button type="button" className="btn-primary" onClick={() => openCreate()}>
               <IconPlus /> Create protocol
@@ -644,6 +605,7 @@ export default function HabitsPage() {
               ['all', 'All types'],
               ['non_negotiable', 'Non-negotiables'],
               ['habit', 'Habits'],
+              ['enemy', 'Enemies'],
             ] as const).map(([value, label]) => (
               <button
                 key={value}
@@ -872,11 +834,9 @@ export default function HabitsPage() {
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => {
-                          if (TEMPLATES[0]) openCreate(TEMPLATES[0]);
-                        }}
+                        onClick={() => openCreate('enemy')}
                       >
-                        Use a template
+                        <IconSkull /> Create enemy
                       </button>
                     )}
                   </div>
@@ -939,6 +899,35 @@ export default function HabitsPage() {
                     </div>
                   )}
 
+                  {enemies.length > 0 && (
+                    <div className={styles.group}>
+                      <div className={styles.groupHeader}>
+                        <span className={styles.groupTitle}><span className={`${styles.groupMark} ${styles.groupMarkEnemy}`} aria-hidden />Enemies</span>
+                        <span className={styles.groupMeta}>
+                          Tracked obstacles · {enemies.filter(h => isComplete(checkInFor(h.id, selectedDate, map))).length}/{enemies.length} resisted
+                        </span>
+                      </div>
+                      <ul className={styles.habitList}>
+                        {enemies.map(habit => (
+                          <HabitRow
+                            key={habit.id}
+                            habit={habit}
+                            date={selectedDate}
+                            checkIn={checkInFor(habit.id, selectedDate, map)}
+                            streak={currentStreak(habit, map, selectedDate)}
+                            selected={habit.id === selectedHabit?.id}
+                            busy={busy}
+                            onToggle={() => void toggleCompletion(habit)}
+                            onAdjust={delta => void adjustProgress(habit, delta)}
+                            onSelect={() => setSelectedId(habit.id)}
+                            onStatus={() => void toggleStatus(habit)}
+                            onRelapse={() => void logRelapse(habit)}
+                          />
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
                   {statusFilter === 'paused' && visibleHabits.length > 0 && (
                     <p className={styles.pausedHint}>
                       Paused protocols do not count toward cadence, adherence or streaks until they are resumed.
@@ -949,8 +938,8 @@ export default function HabitsPage() {
 
               <footer className={styles.panelFoot}>
                 <span>
-                  <IconInfo /> Showing {visibleHabits.length} {visibleHabits.length === 1 ? 'protocol' : 'protocols'}
-                  {kindFilter !== 'all' ? ` · ${kindFilter === 'non_negotiable' ? 'non-negotiables' : 'habits'}` : ''}
+                  <IconInfo /> Showing {visibleHabits.length} {visibleHabits.length === 1 ? 'record' : 'records'}
+                  {kindFilter !== 'all' ? ` · ${kindFilter === 'non_negotiable' ? 'non-negotiables' : kindFilter === 'enemy' ? 'enemies' : 'habits'}` : ''}
                 </span>
                 <span>Check-ins are stored against {formatDateShort(selectedDate)}</span>
               </footer>
@@ -994,13 +983,13 @@ export default function HabitsPage() {
             </section>
           </div>
 
-          <aside className={styles.rail} aria-label="Protocol telemetry and templates">
+          <aside className={styles.rail} aria-label="Protocol telemetry and enemies">
 
             {/* Telemetry */}
             {selectedHabit && telemetry ? (
               <section className={`${styles.card} ${styles.telemetry}`}>
                 <div className={styles.cardHeader}>
-                  <span className={styles.railLabel}>Protocol telemetry</span>
+                  <span className={styles.railLabel}>{selectedIsEnemy ? 'Enemy tracker' : 'Protocol telemetry'}</span>
                   <span className={styles.code}>{compactCode(selectedHabit.id)}</span>
                 </div>
 
@@ -1015,35 +1004,46 @@ export default function HabitsPage() {
                 </div>
                 <p className={styles.telemetryDesc}>{selectedHabit.description ?? 'No description yet.'}</p>
 
+                {selectedIsEnemy && (selectedHabit.enemy_trigger || selectedHabit.enemy_counter) && (
+                  <div className={styles.enemyIntel}>
+                    {selectedHabit.enemy_trigger && (
+                      <p><span>Trigger</span>{selectedHabit.enemy_trigger}</p>
+                    )}
+                    {selectedHabit.enemy_counter && (
+                      <p><span>Counter</span>{selectedHabit.enemy_counter}</p>
+                    )}
+                  </div>
+                )}
+
                 <div className={styles.telemetryMeta}>
                   <span>{scheduleLabel(selectedHabit)}</span>
                   {selectedHabit.schedule_time && <span><IconClock /> {formatTime(selectedHabit.schedule_time)}</span>}
-                  <span>{selectedHabit.kind === 'non_negotiable' ? 'Non-negotiable' : 'Habit'}</span>
-                  <span>{habitXp(selectedHabit)} XP</span>
+                  <span>{selectedIsEnemy ? 'Enemy' : selectedHabit.kind === 'non_negotiable' ? 'Non-negotiable' : 'Habit'}</span>
+                  {!selectedIsEnemy && <span>{habitXp(selectedHabit)} XP</span>}
                 </div>
 
                 <div className={styles.telemetryStats}>
                   <div>
-                    <span>Current streak</span>
+                    <span>{selectedIsEnemy ? 'Resist streak' : 'Current streak'}</span>
                     <strong>{telemetry.stats.currentStreak} <small>days</small></strong>
                   </div>
                   <div>
-                    <span>Best record</span>
+                    <span>{selectedIsEnemy ? 'Best resist' : 'Best record'}</span>
                     <strong>{telemetry.stats.bestStreak} <small>days</small></strong>
                   </div>
                   <div>
-                    <span>Lifetime hits</span>
+                    <span>{selectedIsEnemy ? 'Days resisted' : 'Lifetime hits'}</span>
                     <strong>{telemetry.stats.lifetimeHits}</strong>
                   </div>
                   <div>
-                    <span>30-day rate</span>
+                    <span>{selectedIsEnemy ? '30-day resist' : '30-day rate'}</span>
                     <strong>{telemetry.stats.adherence30 == null ? '—' : `${telemetry.stats.adherence30}%`}</strong>
                   </div>
                 </div>
 
                 <div className={styles.heatHeader}>
                   <span>Last 30 days</span>
-                  <span>{telemetry.grid.filter(c => c.done).length} / {telemetry.grid.filter(c => c.due).length} hit</span>
+                  <span>{telemetry.grid.filter(c => c.done).length} / {telemetry.grid.filter(c => c.due).length} {selectedIsEnemy ? 'resisted' : 'hit'}</span>
                 </div>
                 <div className={styles.heatGrid} aria-hidden>
                   {telemetry.grid.map(cell => (
@@ -1055,8 +1055,8 @@ export default function HabitsPage() {
                   ))}
                 </div>
                 <p className={styles.heatLegend}>
-                  <span><span className={`${styles.legendDot} ${styles.heatDone}`} /> hit</span>
-                  <span><span className={`${styles.legendDot} ${styles.heatDue}`} /> missed</span>
+                  <span><span className={`${styles.legendDot} ${styles.heatDone}`} /> {selectedIsEnemy ? 'resisted' : 'hit'}</span>
+                  <span><span className={`${styles.legendDot} ${styles.heatDue}`} /> {selectedIsEnemy ? 'gave in' : 'missed'}</span>
                   <span><span className={`${styles.legendDot} ${styles.heatOpen}`} /> open</span>
                   <span><span className={`${styles.legendDot} ${styles.heatRest}`} /> rest</span>
                 </p>
@@ -1077,30 +1077,9 @@ export default function HabitsPage() {
             ) : (
               <section className={`${styles.card} ${styles.railEmpty}`}>
                 <span className={styles.railLabel}>Protocol telemetry</span>
-                <p>Select a protocol to inspect its streak, adherence and 30-day history.</p>
+                <p>Select a protocol or enemy to inspect its streak, adherence and 30-day history.</p>
               </section>
             )}
-
-            {/* Templates */}
-            <section className={styles.card} ref={templatesRef} aria-labelledby="templates-heading">
-              <div className={styles.cardHeader}>
-                <span id="templates-heading" className={styles.railLabel}>Quick deploy templates</span>
-                <span className={styles.code}>Pre-built</span>
-              </div>
-              <ul className={styles.templates}>
-                {TEMPLATES.map(template => (
-                  <li key={template.name} className={styles.template}>
-                    <div className={styles.templateCopy}>
-                      <strong>{template.name}</strong>
-                      <span>{VECTOR_LABELS[template.vector]} · {templateSchedule(template)}</span>
-                    </div>
-                    <button type="button" className={styles.useBtn} onClick={() => openCreate(template)} aria-label={`Use ${template.name} template`}>
-                      Use <IconArrow />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
 
             {/* Attribute integrity */}
             <section className={styles.card} aria-labelledby="integrity-heading">
@@ -1188,9 +1167,15 @@ export default function HabitsPage() {
           >
             <header className={styles.modalHeader}>
               <div>
-                <span className={styles.modalEyebrow}>{editing ? 'Edit protocol' : 'New protocol'}</span>
+                <span className={styles.modalEyebrow}>
+                  {editing
+                    ? (form.kind === 'enemy' ? 'Edit enemy' : 'Edit protocol')
+                    : (form.kind === 'enemy' ? 'New enemy' : 'New protocol')}
+                </span>
                 <h2 id="protocol-modal-title" className={styles.modalTitle}>
-                  {editing ? 'Update the standard' : 'Create a protocol'}
+                  {editing
+                    ? (form.kind === 'enemy' ? 'Update the enemy' : 'Update the standard')
+                    : (form.kind === 'enemy' ? 'Create an enemy' : 'Create a protocol')}
                 </h2>
               </div>
               <button type="button" className={styles.iconBtn} onClick={() => setModalOpen(false)} aria-label="Close dialog">
@@ -1226,29 +1211,41 @@ export default function HabitsPage() {
                       <small>Recurring on chosen days. Earns 20 XP.</small>
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    className={`${styles.kindOption} ${styles.kindOptionEnemy} ${form.kind === 'enemy' ? styles.kindOptionActive : ''}`}
+                    onClick={() => setForm(f => ({ ...f, kind: 'enemy', rule: 'binary' }))}
+                    aria-pressed={form.kind === 'enemy'}
+                  >
+                    <span className={styles.kindIcon}><IconSkull /></span>
+                    <span>
+                      <strong>Enemy</strong>
+                      <small>A temptation to fight. Tracked daily, never earns XP.</small>
+                    </span>
+                  </button>
                 </div>
               </fieldset>
 
               <label className={styles.field}>
-                <span>Protocol name</span>
+                <span>{form.kind === 'enemy' ? 'Enemy name' : 'Protocol name'}</span>
                 <input
                   ref={nameRef}
                   type="text"
                   value={form.name}
                   onChange={event => setForm(f => ({ ...f, name: event.target.value }))}
-                  placeholder="e.g. Read 10 pages"
+                  placeholder={form.kind === 'enemy' ? 'e.g. Doomscroll Hydra' : 'e.g. Read 10 pages'}
                   maxLength={80}
                   required
                 />
               </label>
 
               <label className={styles.field}>
-                <span>Description <em>optional</em></span>
+                <span>{form.kind === 'enemy' ? 'Notes' : 'Description'} <em>optional</em></span>
                 <textarea
                   rows={2}
                   value={form.description}
                   onChange={event => setForm(f => ({ ...f, description: event.target.value }))}
-                  placeholder="What counts as done? Keep the rule unambiguous."
+                  placeholder={form.kind === 'enemy' ? 'A short summary of the enemy.' : 'What counts as done? Keep the rule unambiguous.'}
                   maxLength={220}
                 />
               </label>
@@ -1273,32 +1270,62 @@ export default function HabitsPage() {
 
               <div className={styles.formRow}>
                 <label className={styles.field}>
-                  <span>Time of day <em>optional</em></span>
+                  <span>{form.kind === 'enemy' ? 'Typical time' : 'Time of day'} <em>optional</em></span>
                   <input
                     type="time"
                     value={form.time}
                     onChange={event => setForm(f => ({ ...f, time: event.target.value }))}
                   />
                 </label>
-                <label className={styles.field}>
-                  <span>Completion rule</span>
-                  <select
-                    value={form.rule}
-                    onChange={event => {
-                      const rule = event.target.value as CompletionRule;
-                      setForm(f => ({
-                        ...f,
-                        rule,
-                        unit: rule === 'duration' ? 'min' : rule === 'count' ? f.unit : '',
-                      }));
-                    }}
-                  >
-                    <option value="binary">Binary — done / not done</option>
-                    <option value="count">Count — target units</option>
-                    <option value="duration">Duration — target minutes</option>
-                  </select>
-                </label>
+                {form.kind !== 'enemy' && (
+                  <label className={styles.field}>
+                    <span>Completion rule</span>
+                    <select
+                      value={form.rule}
+                      onChange={event => {
+                        const rule = event.target.value as CompletionRule;
+                        setForm(f => ({
+                          ...f,
+                          rule,
+                          unit: rule === 'duration' ? 'min' : rule === 'count' ? f.unit : '',
+                        }));
+                      }}
+                    >
+                      <option value="binary">Binary — done / not done</option>
+                      <option value="count">Count — target units</option>
+                      <option value="duration">Duration — target minutes</option>
+                    </select>
+                  </label>
+                )}
               </div>
+
+              {form.kind === 'enemy' && (
+                <>
+                  <label className={styles.field}>
+                    <span>Trigger / context <em>optional</em></span>
+                    <textarea
+                      rows={2}
+                      value={form.trigger}
+                      onChange={event => setForm(f => ({ ...f, trigger: event.target.value }))}
+                      placeholder="When does this enemy show up?"
+                      maxLength={220}
+                    />
+                  </label>
+                  <label className={styles.field}>
+                    <span>Counter-strategy <em>optional</em></span>
+                    <textarea
+                      rows={2}
+                      value={form.counter}
+                      onChange={event => setForm(f => ({ ...f, counter: event.target.value }))}
+                      placeholder="The move that beats it."
+                      maxLength={220}
+                    />
+                  </label>
+                  <p className={styles.hint}>
+                    Tracked every day from the protocol list. Each day is logged as resisted or gave in. Enemies never award XP.
+                  </p>
+                </>
+              )}
 
               {form.kind === 'habit' ? (
                 <fieldset className={styles.daysPicker}>
@@ -1330,7 +1357,9 @@ export default function HabitsPage() {
                 </fieldset>
               ) : (
                 <p className={styles.hint}>
-                  Runs every day. A missed day appears in history but never erases lifetime hits.
+                  {form.kind === 'enemy'
+                    ? 'Tracked every day. You never lose XP — logging honestly is the point.'
+                    : 'Runs every day. A missed day appears in history but never erases lifetime hits.'}
                 </p>
               )}
 
@@ -1366,7 +1395,7 @@ export default function HabitsPage() {
               <footer className={styles.modalFooter}>
                 <button type="button" className="btn-secondary" onClick={() => setModalOpen(false)}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editing ? 'Save changes' : 'Create protocol'}
+                  {saving ? 'Saving…' : editing ? 'Save changes' : form.kind === 'enemy' ? 'Create enemy' : 'Create protocol'}
                 </button>
               </footer>
             </form>
@@ -1392,13 +1421,16 @@ interface HabitRowProps {
   onAdjust: (delta: number) => void;
   onSelect: () => void;
   onStatus: () => void;
+  onRelapse?: () => void;
 }
 
 function HabitRow({
-  habit, date, checkIn, streak, selected, busy, onToggle, onAdjust, onSelect, onStatus,
+  habit, date, checkIn, streak, selected, busy, onToggle, onAdjust, onSelect, onStatus, onRelapse,
 }: HabitRowProps) {
   const cap = habit.vector[0].toUpperCase() + habit.vector.slice(1);
+  const isEnemy = habit.kind === 'enemy';
   const done = isComplete(checkIn);
+  const gave = checkIn?.status === 'skipped';
   const pct = progressPct(habit, checkIn);
   const value = completionValue(habit, checkIn);
   const target = targetFor(habit);
@@ -1408,19 +1440,25 @@ function HabitRow({
   const key = `${habit.id}|${date}`;
   const isBusy = busy?.startsWith(key) || busy === `${habit.id}|status`;
 
+  const checkLabel = paused
+    ? `Resume ${habit.name}`
+    : isEnemy
+      ? (done ? `Undo resist for ${habit.name}` : `Log resisted: ${habit.name}`)
+      : (done ? `Undo completion for ${habit.name}` : `Complete ${habit.name}`);
+
   return (
-    <li className={`${styles.habitRow} ${styles[`row${cap}`]} ${done ? styles.rowDone : ''} ${selected ? styles.rowSelected : ''}`}>
+    <li className={`${styles.habitRow} ${done ? styles.rowDone : ''} ${gave ? styles.rowGave : ''} ${selected ? styles.rowSelected : ''}`}>
       <span className={`${styles.rowAccent} ${styles[`accent${cap}`]}`} aria-hidden />
 
       <button
         type="button"
-        className={`${styles.checkBtn} ${done ? styles.checkBtnDone : ''}`}
+        className={`${styles.checkBtn} ${done ? styles.checkBtnDone : ''} ${gave ? styles.checkBtnGave : ''}`}
         onClick={paused ? onStatus : onToggle}
         aria-pressed={done}
-        aria-label={paused ? `Resume ${habit.name}` : done ? `Undo completion for ${habit.name}` : `Complete ${habit.name}`}
+        aria-label={checkLabel}
         disabled={isBusy}
       >
-        {done ? <IconCheck /> : paused ? <IconPlay /> : null}
+        {done ? <IconCheck /> : gave ? <IconClose /> : paused ? <IconPlay /> : null}
       </button>
 
       <div className={styles.rowBody}>
@@ -1429,16 +1467,26 @@ function HabitRow({
             {habit.name}
           </button>
           <span className={`${styles.tag} ${styles[`tag${cap}`]}`}>{VECTOR_LABELS[habit.vector]}</span>
-          <span className={styles.kindTag}>{habit.kind === 'non_negotiable' ? 'Non-negotiable' : 'Habit'}</span>
+          <span className={`${styles.kindTag} ${isEnemy ? styles.kindTagEnemy : ''}`}>
+            {isEnemy ? 'Enemy' : habit.kind === 'non_negotiable' ? 'Non-negotiable' : 'Habit'}
+          </span>
           {time && <span className={styles.timeTag}><IconClock /> {time}</span>}
           {isLocal && <span className={styles.localTag}>Local</span>}
-          {done && <span className={styles.doneTag}><IconCheck /> Complete</span>}
+          {done && <span className={styles.doneTag}><IconCheck /> {isEnemy ? 'Resisted' : 'Complete'}</span>}
+          {gave && <span className={styles.gaveTag}>Gave in</span>}
           {paused && <span className={styles.pausedTag}>Paused</span>}
         </div>
 
         {habit.description && <p className={styles.rowDesc}>{habit.description}</p>}
 
-        {habit.completion_rule !== 'binary' ? (
+        {isEnemy && (habit.enemy_trigger || habit.enemy_counter) && (
+          <div className={styles.enemyRowIntel}>
+            {habit.enemy_trigger && <span><em>Trigger</em> {habit.enemy_trigger}</span>}
+            {habit.enemy_counter && <span><em>Counter</em> {habit.enemy_counter}</span>}
+          </div>
+        )}
+
+        {!isEnemy && habit.completion_rule !== 'binary' ? (
           <div className={styles.progressBlock}>
             <div className={styles.progressTop}>
               <span>{habit.completion_rule === 'duration' ? 'Time recorded' : 'Progress'}</span>
@@ -1458,18 +1506,28 @@ function HabitRow({
         ) : null}
 
         <div className={styles.rowMeta}>
-          <span><IconFlame /> {streak}-day streak</span>
+          <span><IconFlame /> {streak}-day {isEnemy ? 'resist streak' : 'streak'}</span>
           <span>{scheduleLabel(habit)}</span>
-          <span>{habitXp(habit)} XP</span>
+          {isEnemy ? <span>Tracked · no XP</span> : <span>{habitXp(habit)} XP</span>}
         </div>
       </div>
 
       <div className={styles.rowActions}>
-        {habit.completion_rule !== 'binary' && !paused && (
+        {!isEnemy && habit.completion_rule !== 'binary' && !paused && (
           <div className={styles.stepper} role="group" aria-label={`Adjust ${habit.name}`}>
             <button type="button" onClick={() => onAdjust(-1)} disabled={isBusy || value <= 0} aria-label={`Decrease ${habit.name}`}>−</button>
             <button type="button" onClick={() => onAdjust(1)} disabled={isBusy || value >= target} aria-label={`Increase ${habit.name}`}>+</button>
           </div>
+        )}
+        {isEnemy && !paused && (
+          <button
+            type="button"
+            className={`${styles.rowActionBtn} ${styles.rowActionGave}`}
+            onClick={onRelapse}
+            disabled={isBusy || gave}
+          >
+            Gave in
+          </button>
         )}
         <button
           type="button"
@@ -1477,7 +1535,7 @@ function HabitRow({
           onClick={paused ? onStatus : onToggle}
           disabled={isBusy}
         >
-          {paused ? 'Resume' : done ? 'Undo' : habit.completion_rule === 'binary' ? 'Complete' : 'Mark done'}
+          {paused ? 'Resume' : isEnemy ? (done ? 'Undo' : 'Resisted') : done ? 'Undo' : habit.completion_rule === 'binary' ? 'Complete' : 'Mark done'}
         </button>
         <button type="button" className={styles.rowSelectBtn} onClick={onSelect} aria-label={`Open telemetry for ${habit.name}`}>
           <IconChart />
@@ -1568,13 +1626,13 @@ function IconRepeat() {
   );
 }
 
-function IconGrid() {
+function IconSkull() {
   return (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden>
-      <rect x="1.5" y="1.5" width="4" height="4" stroke="currentColor" strokeWidth="1.4" />
-      <rect x="8.5" y="1.5" width="4" height="4" stroke="currentColor" strokeWidth="1.4" />
-      <rect x="1.5" y="8.5" width="4" height="4" stroke="currentColor" strokeWidth="1.4" />
-      <rect x="8.5" y="8.5" width="4" height="4" stroke="currentColor" strokeWidth="1.4" />
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="7" r="5" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="6.2" cy="6.6" r="1.1" fill="currentColor" />
+      <circle cx="9.8" cy="6.6" r="1.1" fill="currentColor" />
+      <path d="M6.4 11.5v2M9.6 11.5v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1608,14 +1666,6 @@ function IconClose() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
       <path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function IconArrow() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden>
-      <path d="M2 6h8M6.5 2.5L10 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

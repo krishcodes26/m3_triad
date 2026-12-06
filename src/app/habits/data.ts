@@ -14,7 +14,7 @@ import type {
   CheckInStatus, CompletionRule, Habit, HabitCheckIn, Vector,
 } from './types';
 import {
-  decodeSchedule, frequencyFor,
+  decodeSchedule, encodeSchedule, frequencyFor,
 } from './types';
 
 export type HabitInput = demo.HabitInput;
@@ -89,7 +89,10 @@ function habitToRow(userId: string, habit: Habit): Row {
     description: habit.description,
     vector: habit.vector,
     frequency: habit.frequency,
-    schedule_days: JSON.stringify({ kind: habit.kind, days: habit.schedule_days }),
+    schedule_days: encodeSchedule(habit.kind, habit.schedule_days, {
+      trigger: habit.enemy_trigger,
+      counter: habit.enemy_counter,
+    }),
     schedule_time: habit.schedule_time ?? null,
     target_value: habit.target_value,
     target_unit: habit.target_unit,
@@ -236,9 +239,9 @@ function normalizeRule(value: unknown): CompletionRule {
 }
 
 function rowToHabit(row: any): Habit {
-  const { kind, days } = decodeSchedule(row.schedule_days, row.frequency);
+  const { kind, days, trigger, counter } = decodeSchedule(row.schedule_days, row.frequency);
   const normalizedDays =
-    kind === 'non_negotiable' && days.length === 0
+    (kind === 'non_negotiable' || kind === 'enemy') && days.length === 0
       ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
       : days;
   return {
@@ -255,6 +258,8 @@ function rowToHabit(row: any): Habit {
     target_unit: row.target_unit ?? null,
     completion_rule: normalizeRule(row.completion_rule),
     status: row.status === 'paused' || row.status === 'archived' ? row.status : 'active',
+    enemy_trigger: kind === 'enemy' ? trigger : null,
+    enemy_counter: kind === 'enemy' ? counter : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -271,7 +276,7 @@ function rowToCheckIn(row: any): HabitCheckIn {
 }
 
 function inputToRow(userId: string, input: HabitInput) {
-  const days = input.kind === 'non_negotiable'
+  const days = input.kind === 'non_negotiable' || input.kind === 'enemy'
     ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
     : input.days;
   return {
@@ -280,7 +285,10 @@ function inputToRow(userId: string, input: HabitInput) {
     description: input.description?.trim() || null,
     vector: input.vector,
     frequency: frequencyFor(input.kind, days),
-    schedule_days: JSON.stringify({ kind: input.kind, days }),
+    schedule_days: encodeSchedule(input.kind, days, {
+      trigger: input.enemy_trigger,
+      counter: input.enemy_counter,
+    }),
     schedule_time: input.time ? `${input.time}:00` : null,
     target_value: input.rule === 'binary' ? null : input.target_value,
     target_unit: input.rule === 'binary' ? null : input.target_unit,

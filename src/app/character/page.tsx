@@ -193,6 +193,7 @@ export default function CharacterPage() {
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailVector, setDetailVector] = useState<Vector | null>(null);
+  const [detailOnly, setDetailOnly] = useState(false);
 
   const [savedProfile, setSavedProfile] = useState<ProfileData | null>(null);
   const [form, setForm] = useState<FormState>({
@@ -266,8 +267,9 @@ export default function CharacterPage() {
     }
   }, [customFrom, customTo]);
 
-  const openDetail = useCallback((vector: Vector | null) => {
+  const openDetail = useCallback((vector: Vector | null, only = false) => {
     setDetailVector(vector);
+    setDetailOnly(only);
     setDetailOpen(true);
   }, []);
 
@@ -662,9 +664,9 @@ export default function CharacterPage() {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => openDetail(stream === 'all' ? null : stream)}
+                  onClick={() => openDetail(null, false)}
                 >
-                  View in detail
+                  Show all
                 </button>
               </>
             )}
@@ -675,7 +677,7 @@ export default function CharacterPage() {
               <VectorCard
                 key={vector.vector}
                 vector={vector}
-                onViewDetail={() => openDetail(vector.vector)}
+                onViewDetail={() => openDetail(vector.vector, true)}
               />
             ))}
           </div>
@@ -1292,6 +1294,7 @@ export default function CharacterPage() {
           trend={view.trend}
           rangeLabel={view.range.detail}
           initialVector={detailVector}
+          onlyVector={detailOnly ? detailVector : null}
           onClose={closeDetail}
         />
       )}
