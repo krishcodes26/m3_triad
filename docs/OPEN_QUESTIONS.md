@@ -63,6 +63,15 @@ These questions are intentionally visible. Claude must not silently invent answe
 - [ ] What should mobile navigation contain?
 - [ ] Which dashboard widgets are configurable?
 
+## Notifications
+- [ ] Which product events create notification records, and which feature owns the write path?
+- [ ] Which delivery channels are officially supported (in-app, foreground browser alerts, background push, email), and what consent or provider verification does each require?
+- [ ] Should subscription categories be stored per account in the database? The current schema has no category-preference column, so the Notifications screen keeps them device-local and says so.
+- [ ] What is the retention policy for archived notifications, and can users delete notification records permanently?
+- [ ] Should critical security alerts bypass quiet hours, and is that a fixed policy or a user preference? The current control is device-local because the schema has no column for it.
+- [ ] Is a daily email brief in scope, and if so which provider delivers it?
+- [ ] Should notification categories be a controlled enum, or continue to be derived from free-form `type` / `source_entity_type` values?
+
 ## Data, privacy and commercial
 - [ ] Data retention, export and account deletion policy?
 - [ ] Is there a subscription model?
